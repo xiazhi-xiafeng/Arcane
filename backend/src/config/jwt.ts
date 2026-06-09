@@ -1,8 +1,19 @@
 import jwt from 'jsonwebtoken';
 import { v4 as uuidv4 } from 'uuid';
 
-const ACCESS_SECRET = process.env.JWT_ACCESS_SECRET || 'dev-access-secret-change-me-in-production';
-const REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'dev-refresh-secret-change-me-in-production';
+const ACCESS_SECRET = process.env.JWT_ACCESS_SECRET;
+const REFRESH_SECRET = process.env.JWT_REFRESH_SECRET;
+
+if (!ACCESS_SECRET) {
+  console.error('[JWT] Missing environment variable JWT_ACCESS_SECRET');
+  throw new Error('JWT_ACCESS_SECRET environment variable is required');
+}
+if (!REFRESH_SECRET) {
+  console.error('[JWT] Missing environment variable JWT_REFRESH_SECRET');
+  throw new Error('JWT_REFRESH_SECRET environment variable is required');
+}
+
+console.info('[JWT] Successfully loaded JWT secrets from environment variables');
 
 export interface TokenPayload {
   userId: string;

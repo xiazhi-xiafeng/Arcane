@@ -103,12 +103,23 @@ export class VaultService {
         password: row.password, // 加密的
         url: row.url || undefined,
         notes: row.notes || undefined,
-        tags: JSON.parse(row.tags || '[]'),
+        tags: this.parseTagsSafely(row.tags, row.id),
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
       })),
       total,
     };
+  }
+
+  /** 安全解析 tags JSON，失败时返回空数组并记录日志 */
+  private parseTagsSafely(rawTags: string | null | undefined, vaultItemId: string): string[] {
+    if (!rawTags) return [];
+    try {
+      return JSON.parse(rawTags) as string[];
+    } catch {
+      console.warn(`[Vault-Service] Corrupted tags JSON for vault item ${vaultItemId}, raw: ${rawTags.substring(0, 200)}`);
+      return [];
+    }
   }
 
   async getDecrypted(
@@ -164,7 +175,7 @@ export class VaultService {
         id: row.id,
         title: decryptedTitle,
         password: decryptedPassword,
-        tags: JSON.parse(row.tags || '[]'),
+        tags: this.parseTagsSafely(row.tags, row.id),
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
       };

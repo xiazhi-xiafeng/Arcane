@@ -84,8 +84,10 @@ export async function decryptPipeline(
   // [5 reverse] Shamir 恢复（验证密钥一致性）
   const recoveredKey = combineSecret(shardsForRecovery);
   if (!recoveredKey.equals(masterKey)) {
+    console.error('[Pipeline] Shamir recovery mismatch: recovered key does not match master key');
     throw new Error('Shamir recovery mismatch - master key does not match recovered key');
   }
+  console.info('[Pipeline] Shamir recovery successful - key consistency verified');
 
   // [4 reverse] HMAC-SHA512 验证
   const hmacKey = deriveHmacKey(masterKey);
@@ -95,8 +97,10 @@ export async function decryptPipeline(
     packet.hmacSignature,
   );
   if (!isValid) {
+    console.error('[Pipeline] HMAC verification failed - data may have been tampered');
     throw new Error('HMAC verification failed - data may have been tampered');
   }
+  console.info('[Pipeline] HMAC verification passed');
 
   // [3 reverse] Serpent-256 解密
   const serpentKey = deriveSerpentKey(masterKey);

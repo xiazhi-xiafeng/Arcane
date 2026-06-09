@@ -46,22 +46,27 @@ export class AuthService {
     return { userId: id, requires2FA: false };
   }
 
-  async login(masterPassword: string): Promise<LoginResult> {
+  async login(userId: string, masterPassword: string): Promise<LoginResult> {
     const db = getDb();
-    // 查找用户（取第一个）
-    const allUsers = await db.select().from(users).limit(1);
-    const user = allUsers[0];
+    // 根据用户ID查找用户
+    console.info(`[Auth] Login attempt for user: ${userId}`);
+    const rows = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+    const user = rows[0];
 
     if (!user) {
+      console.warn(`[Auth] User not found: ${userId}`);
       throw new Error('AUTH_INVALID_PASSWORD');
     }
 
+    console.info(`[Auth] Verifying password for user: ${userId}`);
     const isValid = await verifyPassword(user.masterPasswordHash, masterPassword);
     if (!isValid) {
+      console.warn(`[Auth] Invalid password for user: ${userId}`);
       throw new Error('AUTH_INVALID_PASSWORD');
     }
 
     // 更新最后登录时间
+    console.info(`[Auth] Login successful for user: ${userId}`);
     await db
       .update(users)
       .set({ lastLoginAt: new Date().toISOString() })

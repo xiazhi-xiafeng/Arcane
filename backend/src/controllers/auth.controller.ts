@@ -23,6 +23,7 @@ export async function register(req: Request, res: Response): Promise<void> {
       data: { userId: result.userId, ...tokens },
     });
   } catch (err) {
+    console.error('Registration error:', err instanceof Error ? err.message : 'Unknown error');
     res.status(500).json({
       success: false,
       error: { code: 'INTERNAL_ERROR', message: 'Registration failed' },
@@ -32,17 +33,20 @@ export async function register(req: Request, res: Response): Promise<void> {
 
 export async function login(req: Request, res: Response): Promise<void> {
   try {
-    const { masterPassword } = req.body;
+    const { userId, masterPassword } = req.body;
 
-    if (!masterPassword) {
+    console.info(`[AuthController] Login request received, userId: ${userId || '(missing)'}`);
+
+    if (!userId || !masterPassword) {
+      console.warn('[AuthController] Validation failed - User ID or master password missing');
       res.status(400).json({
         success: false,
-        error: { code: 'VALIDATION_ERROR', message: 'Master password is required' },
+        error: { code: 'VALIDATION_ERROR', message: 'User ID and master password are required' },
       });
       return;
     }
 
-    const result = await authService.login(masterPassword);
+    const result = await authService.login(userId, masterPassword);
 
     if (result.requires2FA) {
       res.json({
