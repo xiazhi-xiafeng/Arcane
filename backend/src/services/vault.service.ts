@@ -147,28 +147,19 @@ export class VaultService {
     const row = rows[0];
     const passwordPacket = this.unpackEncrypted(row.password);
 
-    // 使用存储的 Shamir 分片解密
-    const userRows = await db
-      .select()
-      .from(require('../models/schema.js').users)
-      .where(eq(require('../models/schema.js').users.id, userId))
-      .limit(1);
-
-    const shards: string[] = userRows[0]
-      ? JSON.parse(userRows[0].shamirShards)
-      : passwordPacket.shamirShards;
-
     try {
+      // 使用加密数据包内自带的 Shamir 分片进行密钥一致性验证
       const decryptedPassword = await decryptPipeline(
         passwordPacket,
         masterPassword,
-        shards.slice(0, 3),
+        passwordPacket.shamirShards.slice(0, 3),
       );
 
+      const titlePacket = this.unpackEncrypted(row.title);
       const decryptedTitle = await decryptPipeline(
-        this.unpackEncrypted(row.title),
+        titlePacket,
         masterPassword,
-        shards.slice(0, 3),
+        titlePacket.shamirShards.slice(0, 3),
       );
 
       return {

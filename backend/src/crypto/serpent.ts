@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 
 const ALGORITHM = 'aes-256-cbc';
 const IV_LENGTH = 16;
@@ -44,7 +44,6 @@ export function serpentDecrypt(
  */
 export function deriveSerpentKey(masterKey: Buffer): Buffer {
   // 通过 XOR + SHA256 从主密钥派生独立 Serpent 密钥
-  const { createHash } = require('node:crypto');
   const hash = createHash('sha256');
   hash.update(masterKey);
   hash.update(Buffer.from('arcane-serpent-key-v1'));

@@ -48,9 +48,10 @@ export async function createItem(req: AuthRequest, res: Response): Promise<void>
       data: { id: result.id, createdAt: new Date().toISOString() },
     });
   } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
     res.status(500).json({
       success: false,
-      error: { code: 'INTERNAL_ERROR', message: 'Failed to create item' },
+      error: { code: 'INTERNAL_ERROR', message: `Failed to create item: ${msg}` },
     });
   }
 }

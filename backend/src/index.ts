@@ -1,13 +1,19 @@
+import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
-import dotenv from 'dotenv';
 import { authRouter } from './routes/auth.routes.js';
 import { vaultRouter } from './routes/vault.routes.js';
 import { settingsRouter } from './routes/settings.routes.js';
 import { errorHandler } from './middleware/errorHandler.js';
 
-dotenv.config();
+// 全局未处理异常捕获
+process.on('unhandledRejection', (reason) => {
+  console.error('[FATAL] Unhandled Rejection:', reason);
+});
+process.on('uncaughtException', (err) => {
+  console.error('[FATAL] Uncaught Exception:', err.message, err.stack);
+});
 
 const app = express();
 const PORT = process.env.PORT || 3000;

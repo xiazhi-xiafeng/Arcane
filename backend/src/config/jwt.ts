@@ -1,17 +1,18 @@
 import jwt from 'jsonwebtoken';
 import { v4 as uuidv4 } from 'uuid';
 
-const ACCESS_SECRET = process.env.JWT_ACCESS_SECRET;
-const REFRESH_SECRET = process.env.JWT_REFRESH_SECRET;
+/** 获取必需的环境变量，缺失时抛出错误并记录日志 */
+function requireEnvVar(name: string): string {
+  const value = process.env[name];
+  if (!value) {
+    console.error(`[JWT] Missing environment variable ${name}`);
+    throw new Error(`${name} environment variable is required`);
+  }
+  return value;
+}
 
-if (!ACCESS_SECRET) {
-  console.error('[JWT] Missing environment variable JWT_ACCESS_SECRET');
-  throw new Error('JWT_ACCESS_SECRET environment variable is required');
-}
-if (!REFRESH_SECRET) {
-  console.error('[JWT] Missing environment variable JWT_REFRESH_SECRET');
-  throw new Error('JWT_REFRESH_SECRET environment variable is required');
-}
+const ACCESS_SECRET = requireEnvVar('JWT_ACCESS_SECRET');
+const REFRESH_SECRET = requireEnvVar('JWT_REFRESH_SECRET');
 
 console.info('[JWT] Successfully loaded JWT secrets from environment variables');
 
@@ -47,11 +48,11 @@ export function generateTokenPair(userId: string): {
 }
 
 export function verifyAccessToken(token: string): TokenPayload {
-  return jwt.verify(token, ACCESS_SECRET) as TokenPayload;
+  return jwt.verify(token, ACCESS_SECRET) as unknown as TokenPayload;
 }
 
 export function verifyRefreshToken(token: string): TokenPayload {
-  return jwt.verify(token, REFRESH_SECRET) as TokenPayload;
+  return jwt.verify(token, REFRESH_SECRET) as unknown as TokenPayload;
 }
 
 export function generateId(): string {

@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, createHash, timingSafeEqual } from 'node:crypto';
 
 const ALGORITHM = 'sha512';
 
@@ -34,7 +34,6 @@ export function hmacVerify(
  * 派生 HMAC 密钥
  */
 export function deriveHmacKey(masterKey: Buffer): Buffer {
-  const { createHash } = require('node:crypto');
   const hash = createHash('sha256');
   hash.update(masterKey);
   hash.update(Buffer.from('arcane-hmac-key-v1'));
