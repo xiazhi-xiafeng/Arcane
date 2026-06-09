@@ -1,0 +1,39 @@
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import dotenv from 'dotenv';
+import { authRouter } from './routes/auth.routes.js';
+import { vaultRouter } from './routes/vault.routes.js';
+import { settingsRouter } from './routes/settings.routes.js';
+import { errorHandler } from './middleware/errorHandler.js';
+
+dotenv.config();
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+// 安全中间件
+app.use(helmet());
+app.use(cors({ origin: process.env.CORS_ORIGIN || 'http://localhost:5173' }));
+
+// 请求解析
+app.use(express.json({ limit: '10mb' }));
+
+// 路由
+app.use('/api/v1/auth', authRouter);
+app.use('/api/v1/vault', vaultRouter);
+app.use('/api/v1/settings', settingsRouter);
+
+// 健康检查
+app.get('/api/health', (_req, res) => {
+  res.json({ status: 'ok', timestamp: new Date().toISOString() });
+});
+
+// 错误处理
+app.use(errorHandler);
+
+app.listen(PORT, () => {
+  console.log(`Arcane API server running on port ${PORT}`);
+});
+
+export default app;
