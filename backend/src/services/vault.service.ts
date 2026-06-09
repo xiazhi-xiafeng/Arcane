@@ -103,7 +103,7 @@ export class VaultService {
         password: row.password, // 加密的
         url: row.url || undefined,
         notes: row.notes || undefined,
-        tags: [],
+        tags: JSON.parse(row.tags || '[]'),
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
       })),
@@ -164,7 +164,7 @@ export class VaultService {
         id: row.id,
         title: decryptedTitle,
         password: decryptedPassword,
-        tags: [],
+        tags: JSON.parse(row.tags || '[]'),
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
       };

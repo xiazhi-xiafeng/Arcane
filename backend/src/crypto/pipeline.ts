@@ -82,7 +82,10 @@ export async function decryptPipeline(
   const masterKey = await deriveKey(masterPassword, salt);
 
   // [5 reverse] Shamir 恢复（验证密钥一致性）
-  combineSecret(shardsForRecovery);
+  const recoveredKey = combineSecret(shardsForRecovery);
+  if (!recoveredKey.equals(masterKey)) {
+    throw new Error('Shamir recovery mismatch - master key does not match recovered key');
+  }
 
   // [4 reverse] HMAC-SHA512 验证
   const hmacKey = deriveHmacKey(masterKey);
