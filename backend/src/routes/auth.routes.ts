@@ -1,27 +1,23 @@
 import { Router } from 'express';
+import { register, login, refresh, getMe } from '../controllers/auth.controller.js';
+import { authMiddleware } from '../middleware/auth.js';
 
 export const authRouter = Router();
 
-authRouter.post('/register', (_req, res) => {
-  res.json({ success: true, data: { message: 'Not implemented yet' } });
+authRouter.post('/register', register);
+authRouter.post('/login', login);
+authRouter.post('/refresh', refresh);
+authRouter.get('/me', authMiddleware, getMe);
+
+// 2FA 端点（预留）
+authRouter.post('/2fa/setup', authMiddleware, (_req, res) => {
+  res.json({ success: true, data: { message: '2FA setup coming soon' } });
 });
 
-authRouter.post('/login', (_req, res) => {
-  res.json({ success: true, data: { message: 'Not implemented yet' } });
+authRouter.post('/2fa/verify', authMiddleware, (_req, res) => {
+  res.json({ success: true, data: { message: '2FA verification coming soon' } });
 });
 
-authRouter.post('/refresh', (_req, res) => {
-  res.json({ success: true, data: { message: 'Not implemented yet' } });
-});
-
-authRouter.post('/2fa/setup', (_req, res) => {
-  res.json({ success: true, data: { message: 'Not implemented yet' } });
-});
-
-authRouter.post('/2fa/verify', (_req, res) => {
-  res.json({ success: true, data: { message: 'Not implemented yet' } });
-});
-
-authRouter.delete('/2fa', (_req, res) => {
-  res.json({ success: true, data: { message: 'Not implemented yet' } });
+authRouter.delete('/2fa', authMiddleware, (_req, res) => {
+  res.json({ success: true, data: { message: '2FA disable coming soon' } });
 });

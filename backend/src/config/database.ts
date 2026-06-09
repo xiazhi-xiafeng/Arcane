@@ -1,0 +1,97 @@
+import Database from 'better-sqlite3';
+import { drizzle } from 'drizzle-orm/better-sqlite3';
+import * as schema from '../models/schema.js';
+import path from 'node:path';
+import fs from 'node:fs';
+
+const DB_PATH = process.env.DATABASE_URL || './db/arcane.db';
+
+function ensureDbDir(): void {
+  const dir = path.dirname(DB_PATH);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+}
+
+let dbInstance: ReturnType<typeof drizzle> | null = null;
+
+export function getDb() {
+  if (!dbInstance) {
+    ensureDbDir();
+    const sqlite = new Database(DB_PATH);
+
+    // 启用 WAL 模式提升并发性能
+    sqlite.pragma('journal_mode = WAL');
+    sqlite.pragma('foreign_keys = ON');
+
+    // 创建表
+    sqlite.exec(`
+      CREATE TABLE IF NOT EXISTS users (
+        id TEXT PRIMARY KEY,
+        master_password_hash TEXT NOT NULL,
+        master_password_salt TEXT NOT NULL,
+        password_hint TEXT,
+        two_factor_secret TEXT,
+        two_factor_enabled INTEGER DEFAULT 0,
+        two_factor_backup_codes TEXT,
+        shamir_shards TEXT NOT NULL,
+        shamir_threshold INTEGER DEFAULT 3,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        last_login_at TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS vault_items (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        username TEXT,
+        password TEXT NOT NULL,
+        url TEXT,
+        notes TEXT,
+        tags TEXT,
+        encryption_version INTEGER DEFAULT 1,
+        salt TEXT NOT NULL,
+        aes_iv TEXT NOT NULL,
+        aes_auth_tag TEXT NOT NULL,
+        serpent_iv TEXT NOT NULL,
+        hmac_signature TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        deleted_at TEXT
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_vault_user ON vault_items(user_id, deleted_at);
+
+      CREATE TABLE IF NOT EXISTS audit_logs (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id),
+        action TEXT NOT NULL,
+        resource_type TEXT,
+        resource_id TEXT,
+        ip_address TEXT,
+        user_agent TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS refresh_tokens (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        token_hash TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        revoked_at TEXT
+      );
+    `);
+
+    dbInstance = drizzle(sqlite, { schema });
+  }
+  return dbInstance;
+}
+
+export function closeDb(): void {
+  if (dbInstance) {
+    // Drizzle doesn't expose close directly, but we can get the sqlite instance
+    dbInstance = null;
+  }
+}
