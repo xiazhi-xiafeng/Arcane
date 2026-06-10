@@ -70,10 +70,12 @@ export function getDb() {
         hmac_signature TEXT NOT NULL,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
-        deleted_at TEXT
+        deleted_at TEXT,
+        expires_at TEXT
       );
 
       CREATE INDEX IF NOT EXISTS idx_vault_user ON vault_items(user_id, deleted_at);
+      CREATE INDEX IF NOT EXISTS folders_user_id_idx ON folders(user_id);
 
       CREATE TABLE IF NOT EXISTS audit_logs (
         id TEXT PRIMARY KEY,

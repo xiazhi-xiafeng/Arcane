@@ -144,6 +144,57 @@ export async function getTags(req: AuthRequest, res: Response): Promise<void> {
   }
 }
 
+export async function searchByUrl(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const { url, masterPassword } = req.query;
+
+    if (!url || typeof url !== 'string') {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'URL parameter is required' },
+      });
+      return;
+    }
+
+    if (!masterPassword || typeof masterPassword !== 'string') {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Master password is required' },
+      });
+      return;
+    }
+
+    console.log('[Vault-Controller] 扩展搜索: userId=%s, url=%s', req.userId, url);
+    const items = await vaultService.searchByUrl(req.userId!, masterPassword, url);
+    res.json({ success: true, data: items });
+  } catch (err) {
+    console.error('[Vault-Controller] 扩展搜索失败:', err);
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: 'Search failed' },
+    });
+  }
+}
+
+export async function getExpiring(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const daysAhead = req.query.daysAhead
+      ? parseInt(req.query.daysAhead as string)
+      : 30;
+
+    console.log('[Vault-Controller] 查询过期提醒: userId=%s, daysAhead=%d', req.userId, daysAhead);
+
+    const items = await vaultService.getExpiring(req.userId!, daysAhead);
+    res.json({ success: true, data: items });
+  } catch (err) {
+    console.error('[Vault-Controller] 过期提醒查询失败:', err);
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: 'Failed to get expiring items' },
+    });
+  }
+}
+
 export async function exportItems(req: AuthRequest, res: Response): Promise<void> {
   try {
     const { masterPassword } = req.query;

@@ -73,6 +73,7 @@ export const vaultApi = {
     notes?: string;
     tags?: string[];
     folderId?: string | null;
+    expiresAt?: string | null;
   }) => api.post('/vault/items', data),
 
   update: (id: string, data: {
@@ -87,6 +88,12 @@ export const vaultApi = {
   }) => api.put(`/vault/items/${id}`, data),
 
   delete: (id: string) => api.delete(`/vault/items/${id}`),
+
+  getExpiring: (daysAhead: number = 30) =>
+    api.get('/vault/expiring', { params: { daysAhead } }),
+
+  searchByUrl: (url: string, masterPassword: string) =>
+    api.get('/vault/search-by-url', { params: { url, masterPassword } }),
 };
 
 // Settings API
@@ -123,4 +130,10 @@ export const exportApi = {
 
   import: (masterPassword: string, data: object) =>
     api.post('/vault/import', { masterPassword, data }),
+};
+
+// Audit API
+export const auditApi = {
+  list: (params?: { page?: number; limit?: number }) =>
+    api.get('/audit', { params }),
 };

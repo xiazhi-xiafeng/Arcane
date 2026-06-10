@@ -7,6 +7,7 @@ import { vaultRouter } from './routes/vault.routes.js';
 import { settingsRouter } from './routes/settings.routes.js';
 import { twoFactorRouter } from './routes/2fa.routes.js';
 import { folderRouter } from './routes/folder.routes.js';
+import { auditRouter } from './routes/audit.routes.js';
 import { errorHandler } from './middleware/errorHandler.js';
 
 // 全局未处理异常捕获
@@ -14,14 +15,33 @@ process.on('unhandledRejection', (reason) => {
   console.error('[FATAL] Unhandled Rejection:', reason);
 });
 process.on('uncaughtException', (err) => {
-  console.error('[FATAL] Uncaught Exception:', err.message, err.stack);
+  console.error('[FATAL] Uncaught Exception:', err.message);
 });
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
 // 安全中间件
-app.use(helmet());
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'"],
+      styleSrc: ["'self'", "'unsafe-inline'"],
+      imgSrc: ["'self'", "data:", "https://chart.googleapis.com"],
+      connectSrc: [
+        "'self'",
+        // Vite HMR WebSocket (仅开发环境)
+        ...(process.env.NODE_ENV !== 'production' ? ['ws://localhost:5173'] : []),
+      ],
+      fontSrc: ["'self'"],
+      objectSrc: ["'none'"],
+      baseUri: ["'self'"],
+      formAction: ["'self'"],
+      frameAncestors: ["'none'"],
+    },
+  },
+}));
 app.use(cors({ origin: process.env.CORS_ORIGIN || 'http://localhost:5173' }));
 
 // 请求解析
@@ -31,6 +51,7 @@ app.use(express.json({ limit: '10mb' }));
 app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/vault', vaultRouter);
 app.use('/api/v1/folders', folderRouter);
+app.use('/api/v1/audit', auditRouter);
 app.use('/api/v1/settings', settingsRouter);
 app.use('/api/v1/2fa', twoFactorRouter);
 

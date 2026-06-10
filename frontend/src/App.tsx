@@ -5,6 +5,7 @@ import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { VaultPage } from './pages/VaultPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { AuditLogPage } from './pages/AuditLogPage';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated } = useAuthStore();
@@ -27,6 +28,7 @@ export default function App() {
       >
         <Route index element={<Navigate to="/vault" replace />} />
         <Route path="vault" element={<VaultPage />} />
+        <Route path="audit" element={<AuditLogPage />} />
         <Route path="settings" element={<SettingsPage />} />
       </Route>
     </Routes>

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { listItems, createItem, getItem, updateItem, deleteItem, getTags, exportItems, importItems } from '../controllers/vault.controller.js';
+import { listItems, createItem, getItem, updateItem, deleteItem, getTags, getExpiring, searchByUrl, exportItems, importItems } from '../controllers/vault.controller.js';
 import { authMiddleware } from '../middleware/auth.js';
 
 export const vaultRouter = Router();
@@ -13,5 +13,7 @@ vaultRouter.get('/items/:id', getItem);
 vaultRouter.put('/items/:id', updateItem);
 vaultRouter.delete('/items/:id', deleteItem);
 vaultRouter.get('/tags', getTags);
+vaultRouter.get('/expiring', getExpiring);
+vaultRouter.get('/search-by-url', searchByUrl);
 vaultRouter.get('/export', exportItems);
 vaultRouter.post('/import', importItems);

@@ -13,6 +13,7 @@ export interface CreateVaultItemInput {
   notes?: string;
   tags?: string[];
   folderId?: string | null;
+  expiresAt?: string | null;
 }
 
 export interface VaultItemOutput {
@@ -26,6 +27,7 @@ export interface VaultItemOutput {
   folderId: string | null;
   createdAt: string;
   updatedAt: string;
+  expiresAt?: string | null;
 }
 
 export class VaultService {
@@ -71,6 +73,7 @@ export class VaultService {
       aesAuthTag: encryptedPassword.aesAuthTag,
       serpentIv: encryptedPassword.serpentIv,
       hmacSignature: encryptedPassword.hmacSignature,
+      expiresAt: input.expiresAt ?? null,
       createdAt: now,
       updatedAt: now,
     });
@@ -119,6 +122,7 @@ export class VaultService {
         folderId: row.folderId ?? null,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
+        expiresAt: row.expiresAt ?? null,
       })),
       total,
     };
@@ -200,6 +204,7 @@ export class VaultService {
         folderId: row.folderId ?? null,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
+        expiresAt: row.expiresAt ?? null,
       };
     } catch {
       throw new Error('VAULT_DECRYPT_FAILED');
@@ -251,6 +256,9 @@ export class VaultService {
     if (input.tags !== undefined) {
       updates.tags = JSON.stringify(input.tags);
     }
+    if (input.expiresAt !== undefined) {
+      updates.expiresAt = input.expiresAt;
+    }
 
     await db
       .update(vaultItems)
@@ -268,6 +276,150 @@ export class VaultService {
       .where(
         and(eq(vaultItems.id, id), eq(vaultItems.userId, userId)),
       );
+  }
+
+  // ─── 浏览器扩展：按 URL 搜索 ───
+
+  /** 根据域名搜索匹配的密码项（浏览器扩展自动填充用） */
+  async searchByUrl(
+    userId: string,
+    masterPassword: string,
+    url: string,
+  ): Promise<Array<{ id: string; title: string; username: string | null; password: string; url: string | null }>> {
+    const db = getDb();
+
+    // 提取域名用于匹配
+    let domain: string;
+    try {
+      domain = new URL(url).hostname;
+    } catch {
+      domain = url;
+    }
+
+    console.log('[Vault-Service] 扩展搜索: userId=%s, domain=%s', userId, domain);
+
+    const rows = await db
+      .select()
+      .from(vaultItems)
+      .where(and(eq(vaultItems.userId, userId), isNull(vaultItems.deletedAt)));
+
+    const results: Array<{ id: string; title: string; username: string | null; password: string; url: string | null }> = [];
+
+    for (const row of rows) {
+      // URL 字段是加密的，需要解密后匹配
+      try {
+        let decryptedUrl: string | null = null;
+        if (row.url) {
+          const urlPacket = this.unpackEncrypted(row.url);
+          decryptedUrl = await decryptPipeline(
+            urlPacket,
+            masterPassword,
+            urlPacket.shamirShards.slice(0, 3),
+          );
+        }
+
+        // 匹配域名
+        if (decryptedUrl) {
+          let itemDomain: string;
+          try {
+            itemDomain = new URL(decryptedUrl).hostname;
+          } catch {
+            itemDomain = decryptedUrl;
+          }
+
+          if (itemDomain === domain || itemDomain.endsWith(`.${domain}`) || domain.endsWith(`.${itemDomain}`)) {
+            const titlePacket = this.unpackEncrypted(row.title);
+            const decryptedTitle = await decryptPipeline(
+              titlePacket,
+              masterPassword,
+              titlePacket.shamirShards.slice(0, 3),
+            );
+
+            const passPacket = this.unpackEncrypted(row.password);
+            const decryptedPassword = await decryptPipeline(
+              passPacket,
+              masterPassword,
+              passPacket.shamirShards.slice(0, 3),
+            );
+
+            let decryptedUsername: string | null = null;
+            if (row.username) {
+              const userPacket = this.unpackEncrypted(row.username);
+              decryptedUsername = await decryptPipeline(
+                userPacket,
+                masterPassword,
+                userPacket.shamirShards.slice(0, 3),
+              );
+            }
+
+            results.push({
+              id: row.id,
+              title: decryptedTitle,
+              username: decryptedUsername,
+              password: decryptedPassword,
+              url: decryptedUrl,
+            });
+          }
+        }
+      } catch {
+        // 跳过解密失败的项
+      }
+    }
+
+    console.log('[Vault-Service] 扩展搜索结果: %d 个匹配项', results.length);
+    return results;
+  }
+
+  // ─── 过期提醒 ───
+
+  /** 查询即将过期（默认30天内）和已过期的密码项 */
+  async getExpiring(
+    userId: string,
+    daysAhead: number = 30,
+  ): Promise<Array<{ id: string; title: string; expiresAt: string; daysLeft: number }>> {
+    const db = getDb();
+    const now = new Date();
+    const threshold = new Date(now.getTime() + daysAhead * 24 * 60 * 60 * 1000);
+
+    const rows = await db
+      .select({
+        id: vaultItems.id,
+        title: vaultItems.title,
+        expiresAt: vaultItems.expiresAt,
+      })
+      .from(vaultItems)
+      .where(
+        and(
+          eq(vaultItems.userId, userId),
+          isNull(vaultItems.deletedAt),
+        ),
+      );
+
+    const result: Array<{ id: string; title: string; expiresAt: string; daysLeft: number }> = [];
+
+    for (const row of rows) {
+      if (!row.expiresAt) continue;
+      const expiresDate = new Date(row.expiresAt);
+      if (isNaN(expiresDate.getTime())) continue;
+
+      if (expiresDate <= threshold) {
+        const daysLeft = Math.ceil((expiresDate.getTime() - now.getTime()) / (24 * 60 * 60 * 1000));
+        result.push({
+          id: row.id,
+          title: row.title, // 密文，前端需解密
+          expiresAt: row.expiresAt,
+          daysLeft,
+        });
+      }
+    }
+
+    // 按剩余天数升序排列（最紧急的在前）
+    result.sort((a, b) => a.daysLeft - b.daysLeft);
+
+    console.log('[Vault-Service] 查询过期提醒: userId=%s, daysAhead=%d, 结果数=%d',
+      userId, daysAhead, result.length);
+
+    return result;
   }
 
   // ─── 导出/导入 ───

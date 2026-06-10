@@ -1,23 +1,6 @@
 import { createTheme } from '@mui/material/styles';
 
-export const theme = createTheme({
-  palette: {
-    mode: 'light',
-    primary: {
-      main: '#1976d2',
-      light: '#42a5f5',
-      dark: '#1565c0',
-    },
-    secondary: {
-      main: '#7c4dff',
-      light: '#b47cff',
-      dark: '#5e35b1',
-    },
-    background: {
-      default: '#f5f5f5',
-      paper: '#ffffff',
-    },
-  },
+const sharedConfig = {
   typography: {
     fontFamily: [
       '-apple-system',
@@ -55,4 +38,39 @@ export const theme = createTheme({
       },
     },
   },
-});
+};
+
+export function createAppTheme(mode: 'light' | 'dark') {
+  return createTheme({
+    ...sharedConfig,
+    palette: {
+      mode,
+      primary: {
+        main: '#1976d2',
+        light: '#42a5f5',
+        dark: '#1565c0',
+      },
+      secondary: {
+        main: '#7c4dff',
+        light: '#b47cff',
+        dark: '#5e35b1',
+      },
+      ...(mode === 'light'
+        ? {
+            background: {
+              default: '#f5f5f5',
+              paper: '#ffffff',
+            },
+          }
+        : {
+            background: {
+              default: '#121212',
+              paper: '#1e1e1e',
+            },
+          }),
+    },
+  });
+}
+
+/** 默认亮色主题（向后兼容） */
+export const theme = createAppTheme('light');

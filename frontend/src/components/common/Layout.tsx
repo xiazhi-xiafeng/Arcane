@@ -2,7 +2,7 @@ import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import {
   AppBar, Toolbar, Typography, Container, Box, IconButton, Tooltip,
 } from '@mui/material';
-import { VpnKey, Settings } from '@mui/icons-material';
+import { VpnKey, Settings, Shield } from '@mui/icons-material';
 
 export function Layout() {
   const navigate = useNavigate();
@@ -24,6 +24,16 @@ export function Layout() {
               sx={{ opacity: location.pathname.startsWith('/vault') ? 1 : 0.7 }}
             >
               <VpnKey />
+            </IconButton>
+          </Tooltip>
+
+          <Tooltip title="审计日志">
+            <IconButton
+              color={location.pathname.startsWith('/audit') ? 'inherit' : 'default'}
+              onClick={() => navigate('/audit')}
+              sx={{ opacity: location.pathname.startsWith('/audit') ? 1 : 0.7 }}
+            >
+              <Shield />
             </IconButton>
           </Tooltip>
 

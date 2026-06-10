@@ -11,7 +11,7 @@ import {
   Add, Search, ContentCopy, Delete, Edit, Lock,
   MoreVert, VpnKey, Logout, Refresh, Link as LinkIcon,
   ViewList, ViewModule, Settings,
-  AutoAwesome, FileDownload, FileUpload,
+  AutoAwesome, FileDownload, FileUpload, Warning,
 } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import { vaultApi, exportApi } from '../services/api';
@@ -21,6 +21,8 @@ import { FolderSidebar } from '../components/vault/FolderSidebar';
 import { TagChips } from '../components/vault/TagChips';
 import { TagInput } from '../components/vault/TagInput';
 import { PasswordGenerator } from '../components/vault/PasswordGenerator';
+import { PasswordStrengthIndicator } from '../components/vault/PasswordStrengthIndicator';
+import { getPasswordStrength } from '../utils/passwordStrength';
 import { SettingsDialog } from '../components/settings/SettingsDialog';
 import { useSettingsStore } from '../stores/settingsStore';
 
@@ -33,6 +35,7 @@ interface VaultItemRow {
   notes?: string;
   tags: string[];
   folderId: string | null;
+  expiresAt?: string | null;
   createdAt: string;
 }
 
@@ -46,12 +49,13 @@ export function VaultPage() {
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [editForm, setEditForm] = useState({
     title: '', username: '', password: '', url: '', notes: '',
-    tags: [] as string[], folderId: null as string | null,
+    tags: [] as string[], folderId: null as string | null, expiresAt: '' as string,
   });
   const [toast, setToast] = useState({ open: false, message: '' });
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const [genAnchorEl, setGenAnchorEl] = useState<null | HTMLElement>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [expiringItems, setExpiringItems] = useState<Array<{ id: string; expiresAt: string; daysLeft: number }>>([]);
   const { logout } = useAuthStore();
   const clipboardTimeout = useSettingsStore((s) => s.clipboardTimeout);
   const navigate = useNavigate();
@@ -78,10 +82,23 @@ export function VaultPage() {
     }
   }, [selectedFolderId, selectedTag]);
 
+  const refreshExpiring = useCallback(async () => {
+    try {
+      const { data } = await vaultApi.getExpiring(30);
+      const result = (data as { success: boolean; data: Array<{ id: string; expiresAt: string; daysLeft: number }> }).data;
+      setExpiringItems(result);
+      if (result.length > 0) {
+        console.log('[VaultPage] 过期提醒: %d 个密码即将过期或已过期', result.length);
+      }
+    } catch {
+      console.warn('[VaultPage] 获取过期提醒失败');
+    }
+  }, []);
+
   useEffect(() => {
     if (unlocked) {
       setLoading(true);
-      Promise.all([refreshAll(), refreshItems()]).finally(() => setLoading(false));
+      Promise.all([refreshAll(), refreshItems(), refreshExpiring()]).finally(() => setLoading(false));
     }
   }, [unlocked]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -135,13 +152,23 @@ export function VaultPage() {
   const handleCreate = () => {
     setEditForm({
       title: '', username: '', password: '', url: '', notes: '',
-      tags: [], folderId: selectedFolderId ?? null,
+      tags: [], folderId: selectedFolderId ?? null, expiresAt: '',
     });
     setEditDialogOpen(true);
   };
 
   const handleEditSave = async () => {
     try {
+      const strength = getPasswordStrength(editForm.password);
+      console.log(
+        '[VaultPage] 保存密码项: title=%s, 密码长度=%d, 强度=%d(%s), folderId=%s, tags=%s',
+        editForm.title,
+        editForm.password.length,
+        strength.score,
+        strength.label,
+        editForm.folderId ?? '未分类',
+        editForm.tags.join(','),
+      );
       await vaultApi.create({
         masterPassword,
         title: editForm.title,
@@ -151,6 +178,7 @@ export function VaultPage() {
         notes: editForm.notes || undefined,
         tags: editForm.tags.length > 0 ? editForm.tags : undefined,
         folderId: editForm.folderId,
+        expiresAt: editForm.expiresAt || null,
       });
       setEditDialogOpen(false);
       setToast({ open: true, message: '密码项已添加' });
@@ -285,6 +313,29 @@ export function VaultPage() {
 
       {/* 右侧内容区 */}
       <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+        {/* 过期提醒横幅 */}
+        {expiringItems.length > 0 && (
+          <Alert
+            severity="warning"
+            icon={<Warning />}
+            sx={{ mb: 2, borderRadius: 2 }}
+            action={
+              <Button color="inherit" size="small" onClick={refreshExpiring}>
+                刷新
+              </Button>
+            }
+          >
+            <Typography variant="body2" fontWeight={600}>
+              {expiringItems.length} 个密码即将过期或已过期
+            </Typography>
+            <Typography variant="caption" color="text.secondary">
+              最近过期: {expiringItems[0].daysLeft <= 0
+                ? '已过期'
+                : `${expiringItems[0].daysLeft} 天后到期`}
+            </Typography>
+          </Alert>
+        )}
+
         {/* 顶部操作栏 */}
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 2, flexWrap: 'wrap' }}>
           <Typography variant="h5" fontWeight={600} noWrap>
@@ -565,7 +616,11 @@ export function VaultPage() {
             <TextField label="用户名" value={editForm.username}
               onChange={(e) => setEditForm({ ...editForm, username: e.target.value })} />
             <TextField label="密码 *" type="password" value={editForm.password}
-              onChange={(e) => setEditForm({ ...editForm, password: e.target.value })}
+              onChange={(e) => {
+                const newPwd = e.target.value;
+                console.log('[VaultPage] 密码输入变更, 长度=%d', newPwd.length);
+                setEditForm({ ...editForm, password: newPwd });
+              }}
               InputProps={{
                 endAdornment: (
                   <InputAdornment position="end">
@@ -584,6 +639,8 @@ export function VaultPage() {
                 ),
               }}
             />
+            {/* C1 密码强度指示器 */}
+            <PasswordStrengthIndicator password={editForm.password} showScore />
             <TextField label="网址" value={editForm.url}
               onChange={(e) => setEditForm({ ...editForm, url: e.target.value })} />
             <TextField label="备注" value={editForm.notes} multiline rows={2}
@@ -609,6 +666,20 @@ export function VaultPage() {
               value={editForm.tags}
               onChange={(tags) => setEditForm({ ...editForm, tags })}
               label="标签"
+            />
+
+            {/* 过期日期 */}
+            <TextField
+              label="过期日期（可选）"
+              type="date"
+              value={editForm.expiresAt}
+              onChange={(e) => {
+                console.log('[VaultPage] 过期日期变更: %s', e.target.value);
+                setEditForm({ ...editForm, expiresAt: e.target.value });
+              }}
+              InputLabelProps={{ shrink: true }}
+              size="small"
+              fullWidth
             />
           </Box>
         </DialogContent>

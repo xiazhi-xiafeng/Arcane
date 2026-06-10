@@ -1,8 +1,8 @@
 import {
   Dialog, DialogTitle, DialogContent, DialogActions,
-  Button, Slider, Typography, Box,
+  Button, Slider, Typography, Box, ToggleButtonGroup, ToggleButton,
 } from '@mui/material';
-import { Timer } from '@mui/icons-material';
+import { Timer, DarkMode, LightMode, SettingsBrightness } from '@mui/icons-material';
 import { useSettingsStore } from '../../stores/settingsStore';
 
 interface SettingsDialogProps {
@@ -11,7 +11,7 @@ interface SettingsDialogProps {
 }
 
 export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
-  const { clipboardTimeout, setClipboardTimeout } = useSettingsStore();
+  const { clipboardTimeout, setClipboardTimeout, themeMode, setThemeMode } = useSettingsStore();
 
   return (
     <Dialog
@@ -27,6 +27,35 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
       </DialogTitle>
 
       <DialogContent sx={{ pt: 1 }}>
+        {/* 主题模式 */}
+        <Typography variant="subtitle2" gutterBottom>
+          外观主题
+        </Typography>
+        <ToggleButtonGroup
+          value={themeMode}
+          exclusive
+          onChange={(_, v) => {
+            if (v) {
+              console.log('[Settings] 主题切换: %s → %s', themeMode, v);
+              setThemeMode(v);
+            }
+          }}
+          size="small"
+          fullWidth
+          sx={{ mb: 3 }}
+        >
+          <ToggleButton value="light" sx={{ textTransform: 'none' }}>
+            <LightMode fontSize="small" sx={{ mr: 0.5 }} /> 亮色
+          </ToggleButton>
+          <ToggleButton value="dark" sx={{ textTransform: 'none' }}>
+            <DarkMode fontSize="small" sx={{ mr: 0.5 }} /> 暗色
+          </ToggleButton>
+          <ToggleButton value="system" sx={{ textTransform: 'none' }}>
+            <SettingsBrightness fontSize="small" sx={{ mr: 0.5 }} /> 跟随系统
+          </ToggleButton>
+        </ToggleButtonGroup>
+
+        {/* 剪贴板设置 */}
         <Typography variant="subtitle2" gutterBottom>
           剪贴板自动清除时间
         </Typography>

@@ -48,6 +48,7 @@ export const vaultItems = sqliteTable('vault_items', {
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
   deletedAt: text('deleted_at'),
+  expiresAt: text('expires_at'),
 });
 
 // 审计日志表
