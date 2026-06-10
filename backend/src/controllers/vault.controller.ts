@@ -1,6 +1,17 @@
 import type { Response } from 'express';
 import { vaultService } from '../services/vault.service.js';
+import { auditService } from '../services/audit.service.js';
 import type { AuthRequest } from '../middleware/auth.js';
+
+function getClientIp(req: AuthRequest): string {
+  return (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim()
+    ?? req.socket?.remoteAddress
+    ?? 'unknown';
+}
+
+function getUserAgent(req: AuthRequest): string {
+  return req.headers['user-agent'] ?? 'unknown';
+}
 
 export async function listItems(req: AuthRequest, res: Response): Promise<void> {
   try {
@@ -43,6 +54,13 @@ export async function createItem(req: AuthRequest, res: Response): Promise<void>
       notes,
       tags,
       folderId,
+    });
+
+    await auditService.log(req.userId!, 'CREATE_ITEM', {
+      resourceType: 'vault_item',
+      resourceId: result.id,
+      ipAddress: getClientIp(req),
+      userAgent: getUserAgent(req),
     });
 
     res.status(201).json({
@@ -110,6 +128,14 @@ export async function updateItem(req: AuthRequest, res: Response): Promise<void>
     }
 
     await vaultService.update(id, req.userId!, masterPassword, updates);
+
+    await auditService.log(req.userId!, 'UPDATE_ITEM', {
+      resourceType: 'vault_item',
+      resourceId: id,
+      ipAddress: getClientIp(req),
+      userAgent: getUserAgent(req),
+    });
+
     res.json({ success: true, data: { updatedAt: new Date().toISOString() } });
   } catch (err) {
     res.status(500).json({
@@ -123,6 +149,14 @@ export async function deleteItem(req: AuthRequest, res: Response): Promise<void>
   try {
     const { id } = req.params as { id: string };
     await vaultService.delete(id, req.userId!);
+
+    await auditService.log(req.userId!, 'DELETE_ITEM', {
+      resourceType: 'vault_item',
+      resourceId: id,
+      ipAddress: getClientIp(req),
+      userAgent: getUserAgent(req),
+    });
+
     res.json({ success: true, data: { message: 'Item deleted' } });
   } catch (err) {
     res.status(500).json({
@@ -210,6 +244,12 @@ export async function exportItems(req: AuthRequest, res: Response): Promise<void
     const data = await vaultService.exportAll(req.userId!, masterPassword);
     console.log(`[Export] 导出完成, 用户=${req.userId}`);
 
+    await auditService.log(req.userId!, 'EXPORT', {
+      resourceType: 'vault',
+      ipAddress: getClientIp(req),
+      userAgent: getUserAgent(req),
+    });
+
     res.json({ success: true, data });
   } catch (err) {
     console.error('[Export] 导出失败:', err);
@@ -251,6 +291,12 @@ export async function importItems(req: AuthRequest, res: Response): Promise<void
     console.log(`[Import] 用户 ${req.userId} 开始导入数据`);
     const result = await vaultService.importAll(req.userId!, masterPassword, data);
     console.log(`[Import] 导入完成: ${result.foldersImported} 文件夹, ${result.itemsImported} 密码项`);
+
+    await auditService.log(req.userId!, 'IMPORT', {
+      resourceType: 'vault',
+      ipAddress: getClientIp(req),
+      userAgent: getUserAgent(req),
+    });
 
     res.json({ success: true, data: result });
   } catch (err) {

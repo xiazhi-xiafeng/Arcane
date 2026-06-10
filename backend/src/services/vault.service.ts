@@ -36,10 +36,13 @@ export class VaultService {
     masterPassword: string,
     input: CreateVaultItemInput,
   ): Promise<{ id: string }> {
+    console.info('[Vault-Service] create() 开始 | userId=%s | title=%s | hasFolder=%s | hasExpires=%s',
+      userId, input.title?.substring(0, 20), !!input.folderId, !!input.expiresAt);
     const db = getDb();
     const id = generateId();
     const now = new Date().toISOString();
 
+    console.info('[Vault-Service] create() 加密密码字段 | itemId=%s', id);
     // 5层加密密码
     const encryptedPassword = await encryptPipeline(input.password, masterPassword);
     // 加密标题
@@ -57,6 +60,7 @@ export class VaultService {
       ? await encryptPipeline(input.notes, masterPassword)
       : null;
 
+    console.info('[Vault-Service] create() 写入数据库 | itemId=%s', id);
     await db.insert(vaultItems).values({
       id,
       userId,
@@ -78,6 +82,7 @@ export class VaultService {
       updatedAt: now,
     });
 
+    console.info('[Vault-Service] create() 完成 | itemId=%s', id);
     return { id };
   }
 
@@ -85,6 +90,8 @@ export class VaultService {
     userId: string,
     options: { page?: number; limit?: number; search?: string; tag?: string; folderId?: string },
   ): Promise<{ items: VaultItemOutput[]; total: number }> {
+    console.info('[Vault-Service] list() | userId=%s | page=%d | limit=%d | search=%s | tag=%s | folderId=%s',
+      userId, options.page, options.limit, options.search ?? '-', options.tag ?? '-', options.folderId ?? '-');
     const db = getDb();
     const page = options.page || 1;
     const limit = options.limit || 20;
@@ -161,6 +168,7 @@ export class VaultService {
     userId: string,
     masterPassword: string,
   ): Promise<VaultItemOutput> {
+    console.info('[Vault-Service] getDecrypted() | itemId=%s | userId=%s', id, userId);
     const db = getDb();
     const rows = await db
       .select()
@@ -175,9 +183,11 @@ export class VaultService {
       .limit(1);
 
     if (rows.length === 0) {
+      console.warn('[Vault-Service] getDecrypted() 未找到项 | itemId=%s', id);
       throw new Error('VAULT_NOT_FOUND');
     }
 
+    console.info('[Vault-Service] getDecrypted() 开始解密 | itemId=%s', id);
     const row = rows[0];
     const passwordPacket = this.unpackEncrypted(row.password);
 
@@ -206,7 +216,8 @@ export class VaultService {
         updatedAt: row.updatedAt,
         expiresAt: row.expiresAt ?? null,
       };
-    } catch {
+    } catch (err) {
+      console.error('[Vault-Service] getDecrypted() 解密失败 | itemId=%s | error=%s', id, err instanceof Error ? err.message : String(err));
       throw new Error('VAULT_DECRYPT_FAILED');
     }
   }
@@ -217,6 +228,8 @@ export class VaultService {
     masterPassword: string,
     input: Partial<CreateVaultItemInput>,
   ): Promise<void> {
+    console.info('[Vault-Service] update() | itemId=%s | userId=%s | fields=%s',
+      id, userId, Object.keys(input).join(','));
     const db = getDb();
     const now = new Date().toISOString();
 
@@ -266,9 +279,11 @@ export class VaultService {
       .where(
         and(eq(vaultItems.id, id), eq(vaultItems.userId, userId)),
       );
+    console.info('[Vault-Service] update() 完成 | itemId=%s', id);
   }
 
   async delete(id: string, userId: string): Promise<void> {
+    console.info('[Vault-Service] delete() | itemId=%s | userId=%s', id, userId);
     const db = getDb();
     await db
       .update(vaultItems)
@@ -276,6 +291,7 @@ export class VaultService {
       .where(
         and(eq(vaultItems.id, id), eq(vaultItems.userId, userId)),
       );
+    console.info('[Vault-Service] delete() 完成（软删除） | itemId=%s', id);
   }
 
   // ─── 浏览器扩展：按 URL 搜索 ───
@@ -426,6 +442,7 @@ export class VaultService {
 
   /** 导出所有数据（需 masterPassword 解密） */
   async exportAll(userId: string, masterPassword: string): Promise<object> {
+    console.info('[Vault-Service] exportAll() 开始 | userId=%s', userId);
     const db = getDb();
 
     // 获取所有文件夹（明文，不需要解密）
@@ -514,6 +531,8 @@ export class VaultService {
     masterPassword: string,
     data: { folders?: Array<{ name: string; icon?: string; color?: string; sortOrder?: number }>; items?: Array<{ title: string; username?: string; password: string; url?: string; notes?: string; tags?: string[]; folderName?: string | null }> },
   ): Promise<{ foldersImported: number; itemsImported: number }> {
+    console.info('[Vault-Service] importAll() 开始 | userId=%s | folders=%d | items=%d',
+      userId, data.folders?.length ?? 0, data.items?.length ?? 0);
     const db = getDb();
     const now = new Date().toISOString();
 

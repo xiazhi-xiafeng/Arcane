@@ -75,8 +75,11 @@ export function VaultPage() {
       if (selectedFolderId) params.folderId = selectedFolderId;
       if (selectedTag) params.tag = selectedTag;
 
+      console.info('[VaultPage] refreshItems() | folderId=%s | tag=%s', selectedFolderId ?? '-', selectedTag ?? '-');
       const { data } = await vaultApi.list(params);
-      setItems((data as { success: boolean; data: { items: VaultItemRow[] } }).data?.items ?? []);
+      const items = (data as { success: boolean; data: { items: VaultItemRow[] } }).data?.items ?? [];
+      setItems(items);
+      console.info('[VaultPage] refreshItems() 完成 | items=%d', items.length);
     } catch {
       // silent
     }
@@ -139,12 +142,15 @@ export function VaultPage() {
   };
 
   const handleViewItem = async (item: VaultItemRow) => {
+    console.info('[VaultPage] handleViewItem() | itemId=%s', item.id);
     try {
       const { data } = await vaultApi.get(item.id, masterPassword);
       const detail = (data as { success: boolean; data: VaultItemRow }).data;
       setSelectedItem(detail);
       setDialogOpen(true);
-    } catch {
+      console.info('[VaultPage] handleViewItem() 解密成功 | itemId=%s', item.id);
+    } catch (err) {
+      console.error('[VaultPage] handleViewItem() 解密失败 | itemId=%s | error=%s', item.id, err);
       setToast({ open: true, message: '解密失败，主密码可能不正确' });
     }
   };
@@ -180,20 +186,25 @@ export function VaultPage() {
         folderId: editForm.folderId,
         expiresAt: editForm.expiresAt || null,
       });
+      console.info('[VaultPage] 创建密码项成功 | title=%s', editForm.title);
       setEditDialogOpen(false);
       setToast({ open: true, message: '密码项已添加' });
       await Promise.all([refreshAll(), refreshItems()]);
-    } catch {
+    } catch (err) {
+      console.error('[VaultPage] 创建密码项失败 | error=%s', err);
       setToast({ open: true, message: '添加失败' });
     }
   };
 
   const handleDelete = async (id: string) => {
+    console.info('[VaultPage] handleDelete() | itemId=%s', id);
     try {
       await vaultApi.delete(id);
+      console.info('[VaultPage] 删除成功 | itemId=%s', id);
       setToast({ open: true, message: '密码项已删除' });
       await Promise.all([refreshAll(), refreshItems()]);
-    } catch {
+    } catch (err) {
+      console.error('[VaultPage] 删除失败 | itemId=%s | error=%s', id, err);
       setToast({ open: true, message: '删除失败' });
     }
   };

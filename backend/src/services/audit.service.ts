@@ -18,6 +18,7 @@ export class AuditService {
     userId: string,
     options: { page?: number; limit?: number } = {},
   ): Promise<{ entries: AuditLogEntry[]; total: number }> {
+    console.info('[Audit-Service] list() | userId=%s | page=%d | limit=%d', userId, options.page ?? 1, options.limit ?? 50);
     const db = getDb();
     const page = options.page || 1;
     const limit = options.limit || 50;
@@ -32,7 +33,8 @@ export class AuditService {
     const total = allRows.length;
     const paged = allRows.slice(offset, offset + limit);
 
-    console.log('[Audit-Service] 查询审计日志: userId=%s, page=%d, total=%d', userId, page, total);
+    console.info('[Audit-Service] list() 结果 | userId=%s | total=%d | page=%d | 返回=%d条',
+      userId, total, page, paged.length);
 
     return {
       entries: paged.map((row) => ({
@@ -73,8 +75,8 @@ export class AuditService {
       createdAt: new Date().toISOString(),
     });
 
-    console.log('[Audit-Service] 记录审计日志: userId=%s, action=%s, resource=%s',
-      userId, action, options.resourceId ?? '-');
+    console.info('[Audit-Service] log() | userId=%s | action=%s | resourceType=%s | resourceId=%s | ip=%s',
+      userId, action, options.resourceType ?? '-', options.resourceId ?? '-', options.ipAddress ?? '-');
   }
 }
 

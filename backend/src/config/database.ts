@@ -98,6 +98,14 @@ export function getDb() {
       );
     `);
 
+    // 增量迁移：为已有数据库添加新列
+    const columns = sqlite.prepare("PRAGMA table_info('vault_items')").all() as Array<{ name: string }>;
+    const columnNames = columns.map((c) => c.name);
+    if (!columnNames.includes('expires_at')) {
+      sqlite.exec('ALTER TABLE vault_items ADD COLUMN expires_at TEXT');
+      console.log('[DB] 迁移: 添加 vault_items.expires_at 列');
+    }
+
     dbInstance = drizzle(sqlite, { schema });
   }
   return dbInstance;

@@ -1,7 +1,18 @@
 import type { Request, Response } from 'express';
 import { authService } from '../services/auth.service.js';
+import { auditService } from '../services/audit.service.js';
 import { generateTokenPair, verifyRefreshToken } from '../config/jwt.js';
 import type { AuthRequest } from '../middleware/auth.js';
+
+function getClientIp(req: Request): string {
+  return (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim()
+    ?? req.socket?.remoteAddress
+    ?? 'unknown';
+}
+
+function getUserAgent(req: Request): string {
+  return req.headers['user-agent'] ?? 'unknown';
+}
 
 export async function register(req: Request, res: Response): Promise<void> {
   try {
@@ -17,6 +28,11 @@ export async function register(req: Request, res: Response): Promise<void> {
 
     const result = await authService.register({ masterPassword, passwordHint: masterPasswordHint });
     const tokens = generateTokenPair(result.userId);
+
+    await auditService.log(result.userId, 'REGISTER', {
+      ipAddress: getClientIp(req),
+      userAgent: getUserAgent(req),
+    });
 
     res.status(201).json({
       success: true,
@@ -57,6 +73,12 @@ export async function login(req: Request, res: Response): Promise<void> {
     }
 
     const tokens = generateTokenPair(result.userId);
+
+    await auditService.log(result.userId, 'LOGIN', {
+      ipAddress: getClientIp(req),
+      userAgent: getUserAgent(req),
+    });
+
     res.json({
       success: true,
       data: { userId: result.userId, ...tokens },
@@ -64,6 +86,12 @@ export async function login(req: Request, res: Response): Promise<void> {
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Login failed';
     if (message === 'AUTH_INVALID_PASSWORD') {
+      // 记录登录失败
+      await auditService.log(req.body.userId ?? 'unknown', 'LOGIN_FAILED', {
+        ipAddress: getClientIp(req),
+        userAgent: getUserAgent(req),
+      }).catch(() => {});
+
       res.status(401).json({
         success: false,
         error: { code: 'AUTH_INVALID_PASSWORD', message: 'Invalid master password' },

@@ -21,8 +21,11 @@ export function LoginPage() {
     setError('');
     setLoading(true);
 
+    console.info('[LoginPage] handleSubmit() | 密码长度=%d', password.length);
     try {
       const { data } = await authApi.login(password);
+      console.info('[LoginPage] 登录响应 | requires2FA=%s | hasUserId=%s',
+        !!data.data.requires2FA, !!data.data.userId);
       if (data.data.requires2FA) {
         setRequires2FA(true);
         setUserId(data.data.userId);
@@ -33,10 +36,13 @@ export function LoginPage() {
       setUserId(data.data.userId);
       localStorage.setItem('accessToken', data.data.accessToken);
       localStorage.setItem('refreshToken', data.data.refreshToken);
+      console.info('[LoginPage] 登录成功, 跳转 /vault');
       navigate('/vault');
     } catch (err: unknown) {
       const axiosErr = err as { response?: { data?: { error?: { message?: string } } } };
-      setError(axiosErr.response?.data?.error?.message || 'Login failed');
+      const errMsg = axiosErr.response?.data?.error?.message || 'Login failed';
+      console.error('[LoginPage] 登录失败 | error=%s', errMsg);
+      setError(errMsg);
     } finally {
       setLoading(false);
     }

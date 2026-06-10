@@ -20,17 +20,21 @@ export interface LoginResult {
 
 export class AuthService {
   async register(input: RegisterInput): Promise<LoginResult> {
+    console.info('[Auth-Service] register() 开始 | hasHint=%s', !!input.passwordHint);
     const db = getDb();
     const id = generateId();
     const now = new Date().toISOString();
 
+    console.info('[Auth-Service] register() Argon2id 哈希主密码 | userId=%s', id);
     // Argon2id 哈希主密码
     const { hash, salt } = await hashPassword(input.masterPassword);
 
+    console.info('[Auth-Service] register() 生成 Shamir 分片 | userId=%s', id);
     // 生成 Shamir 分片
     const dummyKey = Buffer.from(input.masterPassword).subarray(0, 32);
     const shards = splitSecret(dummyKey, 5, 3);
 
+    console.info('[Auth-Service] register() 写入数据库 | userId=%s', id);
     await db.insert(users).values({
       id,
       masterPasswordHash: hash,
@@ -43,6 +47,7 @@ export class AuthService {
       updatedAt: now,
     });
 
+    console.info('[Auth-Service] register() 完成 | userId=%s', id);
     return { userId: id, requires2FA: false };
   }
 
