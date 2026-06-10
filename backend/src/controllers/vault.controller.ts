@@ -1,17 +1,8 @@
 import type { Response } from 'express';
 import { vaultService } from '../services/vault.service.js';
 import { auditService } from '../services/audit.service.js';
+import { getClientIp, getUserAgent } from '../utils/request.js';
 import type { AuthRequest } from '../middleware/auth.js';
-
-function getClientIp(req: AuthRequest): string {
-  return (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim()
-    ?? req.socket?.remoteAddress
-    ?? 'unknown';
-}
-
-function getUserAgent(req: AuthRequest): string {
-  return req.headers['user-agent'] ?? 'unknown';
-}
 
 export async function listItems(req: AuthRequest, res: Response): Promise<void> {
   try {

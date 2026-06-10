@@ -78,7 +78,7 @@ pnpm build
 ```bash
 # 后端
 cd backend
-pnpm start          # node dist/index.js
+pnpm start          # node dist/backend/src/index.js
 
 # 前端 (使用任意静态文件服务器)
 cd frontend
@@ -92,7 +92,7 @@ pnpm preview        # vite preview (仅用于预览)
 ```bash
 npm install -g pm2
 cd backend
-pm2 start dist/index.js --name arcane-api -i 1
+pm2 start dist/backend/src/index.js --name arcane-api -i 1
 pm2 save
 pm2 startup
 ```
@@ -125,6 +125,66 @@ server {
     }
 }
 ```
+
+### 4.3 Docker 部署
+
+项目根目录创建 `Dockerfile`：
+
+```dockerfile
+# ---- 构建阶段 ----
+FROM node:22-alpine AS builder
+RUN corepack enable && corepack prepare pnpm@latest --activate
+WORKDIR /app
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY shared/ shared/
+COPY backend/package.json backend/
+COPY frontend/package.json frontend/
+RUN pnpm install --frozen-lockfile
+COPY . .
+RUN pnpm build
+
+# ---- 运行阶段 ----
+FROM node:22-alpine AS runner
+RUN corepack enable && corepack prepare pnpm@latest --activate
+WORKDIR /app
+COPY --from=builder /app/backend/dist ./backend/dist
+COPY --from=builder /app/backend/node_modules ./backend/node_modules
+COPY --from=builder /app/backend/package.json ./backend/
+COPY --from=builder /app/frontend/dist ./frontend/dist
+COPY --from=builder /app/shared ./shared
+
+ENV NODE_ENV=production
+EXPOSE 3000
+
+CMD ["node", "backend/dist/backend/src/index.js"]
+```
+
+`docker-compose.yml`：
+
+```yaml
+version: "3.9"
+services:
+  arcane:
+    build: .
+    ports:
+      - "3000:3000"
+    volumes:
+      - arcane-data:/data
+      - ./.env:/app/.env:ro
+    environment:
+      - DATABASE_URL=/data/arcane.db
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  arcane-data:
+```
+
+> **注意**: PM2 方案适用于裸机/VM 部署。Docker 环境下无需 PM2（容器本身提供进程管理和重启），直接运行 Node.js 进程即可。如需在 Docker 中使用 PM2，需额外安装 `pm2-runtime` 并将 CMD 改为 `pm2-runtime start ...`。
 
 ## 5. 数据库
 

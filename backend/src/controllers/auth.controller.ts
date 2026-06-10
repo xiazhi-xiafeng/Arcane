@@ -2,17 +2,8 @@ import type { Request, Response } from 'express';
 import { authService } from '../services/auth.service.js';
 import { auditService } from '../services/audit.service.js';
 import { generateTokenPair, verifyRefreshToken } from '../config/jwt.js';
+import { getClientIp, getUserAgent } from '../utils/request.js';
 import type { AuthRequest } from '../middleware/auth.js';
-
-function getClientIp(req: Request): string {
-  return (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim()
-    ?? req.socket?.remoteAddress
-    ?? 'unknown';
-}
-
-function getUserAgent(req: Request): string {
-  return req.headers['user-agent'] ?? 'unknown';
-}
 
 export async function register(req: Request, res: Response): Promise<void> {
   try {
