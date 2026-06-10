@@ -6,13 +6,14 @@ import type { AuthRequest } from '../middleware/auth.js';
 
 export async function listItems(req: AuthRequest, res: Response): Promise<void> {
   try {
-    const { page, limit, search, tag, folderId } = req.query;
+    const { page, limit, search, tag, folderId, masterPassword } = req.query;
     const result = await vaultService.list(req.userId!, {
       page: page ? parseInt(page as string) : 1,
       limit: limit ? parseInt(limit as string) : 20,
       search: search as string,
       tag: tag as string,
       folderId: folderId as string,
+      masterPassword: masterPassword as string | undefined,
     });
 
     res.json({ success: true, data: result });

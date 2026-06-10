@@ -88,10 +88,10 @@ export class VaultService {
 
   async list(
     userId: string,
-    options: { page?: number; limit?: number; search?: string; tag?: string; folderId?: string },
+    options: { page?: number; limit?: number; search?: string; tag?: string; folderId?: string; masterPassword?: string },
   ): Promise<{ items: VaultItemOutput[]; total: number }> {
-    console.info('[Vault-Service] list() | userId=%s | page=%d | limit=%d | search=%s | tag=%s | folderId=%s',
-      userId, options.page, options.limit, options.search ?? '-', options.tag ?? '-', options.folderId ?? '-');
+    console.info('[Vault-Service] list() | userId=%s | page=%d | limit=%d | search=%s | tag=%s | folderId=%s | decrypt=%s',
+      userId, options.page, options.limit, options.search ?? '-', options.tag ?? '-', options.folderId ?? '-', !!options.masterPassword);
     const db = getDb();
     const page = options.page || 1;
     const limit = options.limit || 20;
@@ -125,13 +125,78 @@ export class VaultService {
       .limit(limit)
       .offset(offset);
 
-    // 返回密文（不解密 - 前端可能只显示元数据）
+    // 如果提供了 masterPassword，解密所有字段
+    if (options.masterPassword) {
+      const decryptedItems: VaultItemOutput[] = [];
+      for (const row of paged) {
+        try {
+          const titlePacket = this.unpackEncrypted(row.title);
+          const shards = titlePacket.shamirShards.slice(0, 3);
+          const title = await decryptPipeline(titlePacket, options.masterPassword, shards);
+
+          const passPacket = this.unpackEncrypted(row.password);
+          const passShards = passPacket.shamirShards.slice(0, 3);
+          const password = await decryptPipeline(passPacket, options.masterPassword, passShards);
+
+          let username: string | undefined;
+          if (row.username) {
+            const packet = this.unpackEncrypted(row.username);
+            username = await decryptPipeline(packet, options.masterPassword, packet.shamirShards.slice(0, 3));
+          }
+
+          let url: string | undefined;
+          if (row.url) {
+            const packet = this.unpackEncrypted(row.url);
+            url = await decryptPipeline(packet, options.masterPassword, packet.shamirShards.slice(0, 3));
+          }
+
+          let notes: string | undefined;
+          if (row.notes) {
+            const packet = this.unpackEncrypted(row.notes);
+            notes = await decryptPipeline(packet, options.masterPassword, packet.shamirShards.slice(0, 3));
+          }
+
+          decryptedItems.push({
+            id: row.id,
+            title,
+            username,
+            password,
+            url,
+            notes,
+            tags: this.parseTagsSafely(row.tags, row.id),
+            folderId: row.folderId ?? null,
+            createdAt: row.createdAt,
+            updatedAt: row.updatedAt,
+            expiresAt: row.expiresAt ?? null,
+          });
+        } catch (err) {
+          console.warn('[Vault-Service] list() 解密项失败 | itemId=%s | error=%s', row.id, err instanceof Error ? err.message : String(err));
+          // 解密失败的项仍然返回，但标记为加密状态
+          decryptedItems.push({
+            id: row.id,
+            title: '(解密失败)',
+            username: undefined,
+            password: '(解密失败)',
+            url: undefined,
+            notes: undefined,
+            tags: this.parseTagsSafely(row.tags, row.id),
+            folderId: row.folderId ?? null,
+            createdAt: row.createdAt,
+            updatedAt: row.updatedAt,
+            expiresAt: row.expiresAt ?? null,
+          });
+        }
+      }
+      return { items: decryptedItems, total };
+    }
+
+    // 未提供 masterPassword，返回密文
     return {
       items: paged.map((row) => ({
         id: row.id,
-        title: row.title, // 加密的 - 前端需要解密
+        title: row.title,
         username: row.username || undefined,
-        password: row.password, // 加密的
+        password: row.password,
         url: row.url || undefined,
         notes: row.notes || undefined,
         tags: this.parseTagsSafely(row.tags, row.id),

@@ -42,18 +42,33 @@ export async function login(req: Request, res: Response): Promise<void> {
   try {
     const { userId, masterPassword } = req.body;
 
-    console.info(`[AuthController] Login request received, userId: ${userId || '(missing)'}`);
-
-    if (!userId || !masterPassword) {
-      console.warn('[AuthController] Validation failed - User ID or master password missing');
+    if (!masterPassword) {
       res.status(400).json({
         success: false,
-        error: { code: 'VALIDATION_ERROR', message: 'User ID and master password are required' },
+        error: { code: 'VALIDATION_ERROR', message: 'Master password is required' },
       });
       return;
     }
 
-    const result = await authService.login(userId, masterPassword);
+    // 如果没有提供 userId，尝试单用户模式（查找第一个用户）
+    let resolvedUserId = userId;
+    if (!resolvedUserId) {
+      const db = (await import('../config/database.js')).getDb();
+      const { users } = await import('../models/schema.js');
+      const rows = await db.select({ id: users.id }).from(users).limit(1);
+      if (rows.length === 0) {
+        res.status(401).json({
+          success: false,
+          error: { code: 'AUTH_NO_USER', message: 'No vault found. Please create one first.' },
+        });
+        return;
+      }
+      resolvedUserId = rows[0].id;
+    }
+
+    console.info(`[AuthController] Login request received, userId: ${resolvedUserId}`);
+
+    const result = await authService.login(resolvedUserId, masterPassword);
 
     if (result.requires2FA) {
       res.json({

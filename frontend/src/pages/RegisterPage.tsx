@@ -36,8 +36,7 @@ export function RegisterPage() {
       const { data } = await authApi.register(password, hint || undefined);
       setTokens(data.data.accessToken, data.data.refreshToken);
       setUserId(data.data.userId);
-      localStorage.setItem('accessToken', data.data.accessToken);
-      localStorage.setItem('refreshToken', data.data.refreshToken);
+      sessionStorage.setItem('masterPassword', password);
       navigate('/vault');
     } catch (err: unknown) {
       const axiosErr = err as { response?: { data?: { error?: { message?: string } } } };

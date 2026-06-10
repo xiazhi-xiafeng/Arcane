@@ -34,8 +34,8 @@ export function LoginPage() {
       }
       setTokens(data.data.accessToken, data.data.refreshToken);
       setUserId(data.data.userId);
-      localStorage.setItem('accessToken', data.data.accessToken);
-      localStorage.setItem('refreshToken', data.data.refreshToken);
+      // 将 masterPassword 保存到 sessionStorage，VaultPage 可直接使用
+      sessionStorage.setItem('masterPassword', password);
       console.info('[LoginPage] 登录成功, 跳转 /vault');
       navigate('/vault');
     } catch (err: unknown) {

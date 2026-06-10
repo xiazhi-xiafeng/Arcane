@@ -58,7 +58,7 @@ export const authApi = {
 
 // Vault API
 export const vaultApi = {
-  list: (params?: { page?: number; limit?: number; search?: string; tag?: string; folderId?: string }) =>
+  list: (params?: { page?: number; limit?: number; search?: string; tag?: string; folderId?: string; masterPassword?: string }) =>
     api.get('/vault/items', { params }),
 
   get: (id: string, masterPassword: string) =>

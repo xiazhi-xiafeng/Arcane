@@ -42,8 +42,9 @@ interface VaultItemRow {
 export function VaultPage() {
   const [items, setItems] = useState<VaultItemRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [masterPassword, setMasterPassword] = useState('');
-  const [unlocked, setUnlocked] = useState(false);
+  // 从 sessionStorage 恢复 masterPassword（关闭浏览器后自动清除）
+  const [masterPassword, setMasterPassword] = useState(() => sessionStorage.getItem('masterPassword') || '');
+  const [unlocked, setUnlocked] = useState(() => !!sessionStorage.getItem('masterPassword'));
   const [selectedItem, setSelectedItem] = useState<VaultItemRow | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
@@ -74,8 +75,9 @@ export function VaultPage() {
       const params: Record<string, string> = { limit: '200' };
       if (selectedFolderId) params.folderId = selectedFolderId;
       if (selectedTag) params.tag = selectedTag;
+      if (masterPassword) params.masterPassword = masterPassword;
 
-      console.info('[VaultPage] refreshItems() | folderId=%s | tag=%s', selectedFolderId ?? '-', selectedTag ?? '-');
+      console.info('[VaultPage] refreshItems() | folderId=%s | tag=%s | decrypt=%s', selectedFolderId ?? '-', selectedTag ?? '-', !!masterPassword);
       const { data } = await vaultApi.list(params);
       const items = (data as { success: boolean; data: { items: VaultItemRow[] } }).data?.items ?? [];
       setItems(items);
@@ -83,7 +85,7 @@ export function VaultPage() {
     } catch {
       // silent
     }
-  }, [selectedFolderId, selectedTag]);
+  }, [selectedFolderId, selectedTag, masterPassword]);
 
   const refreshExpiring = useCallback(async () => {
     try {
@@ -210,8 +212,7 @@ export function VaultPage() {
   };
 
   const handleLogout = () => {
-    localStorage.removeItem('accessToken');
-    localStorage.removeItem('refreshToken');
+    sessionStorage.removeItem('masterPassword');
     logout();
     navigate('/login');
   };
@@ -300,13 +301,19 @@ export function VaultPage() {
               autoFocus
               sx={{ mb: 2 }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && masterPassword) setUnlocked(true);
+                if (e.key === 'Enter' && masterPassword) {
+                  sessionStorage.setItem('masterPassword', masterPassword);
+                  setUnlocked(true);
+                }
               }}
             />
             <Button
               fullWidth variant="contained" size="large"
               disabled={!masterPassword}
-              onClick={() => setUnlocked(true)}
+              onClick={() => {
+                sessionStorage.setItem('masterPassword', masterPassword);
+                setUnlocked(true);
+              }}
               sx={{ borderRadius: 2, textTransform: 'none' }}
             >
               解锁
