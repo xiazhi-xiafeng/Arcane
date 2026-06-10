@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { listItems, createItem, getItem, updateItem, deleteItem } from '../controllers/vault.controller.js';
+import { listItems, createItem, getItem, updateItem, deleteItem, getTags, exportItems, importItems } from '../controllers/vault.controller.js';
 import { authMiddleware } from '../middleware/auth.js';
 
 export const vaultRouter = Router();
@@ -12,12 +12,6 @@ vaultRouter.post('/items', createItem);
 vaultRouter.get('/items/:id', getItem);
 vaultRouter.put('/items/:id', updateItem);
 vaultRouter.delete('/items/:id', deleteItem);
-
-// 导出/导入（预留）
-vaultRouter.post('/export', (_req, res) => {
-  res.json({ success: true, data: { message: 'Export coming soon' } });
-});
-
-vaultRouter.post('/import', (_req, res) => {
-  res.json({ success: true, data: { message: 'Import coming soon' } });
-});
+vaultRouter.get('/tags', getTags);
+vaultRouter.get('/export', exportItems);
+vaultRouter.post('/import', importItems);

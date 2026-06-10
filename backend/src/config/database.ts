@@ -41,9 +41,21 @@ export function getDb() {
         last_login_at TEXT
       );
 
+      CREATE TABLE IF NOT EXISTS folders (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        icon TEXT DEFAULT 'folder',
+        color TEXT DEFAULT '#1a237e',
+        sort_order INTEGER DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
       CREATE TABLE IF NOT EXISTS vault_items (
         id TEXT PRIMARY KEY,
         user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        folder_id TEXT REFERENCES folders(id) ON DELETE SET NULL,
         title TEXT NOT NULL,
         username TEXT,
         password TEXT NOT NULL,

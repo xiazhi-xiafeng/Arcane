@@ -4,12 +4,13 @@ import type { AuthRequest } from '../middleware/auth.js';
 
 export async function listItems(req: AuthRequest, res: Response): Promise<void> {
   try {
-    const { page, limit, search, tag } = req.query;
+    const { page, limit, search, tag, folderId } = req.query;
     const result = await vaultService.list(req.userId!, {
       page: page ? parseInt(page as string) : 1,
       limit: limit ? parseInt(limit as string) : 20,
       search: search as string,
       tag: tag as string,
+      folderId: folderId as string,
     });
 
     res.json({ success: true, data: result });
@@ -23,7 +24,7 @@ export async function listItems(req: AuthRequest, res: Response): Promise<void> 
 
 export async function createItem(req: AuthRequest, res: Response): Promise<void> {
   try {
-    const { title, username, password, url, notes, tags } = req.body;
+    const { title, username, password, url, notes, tags, folderId } = req.body;
     const { masterPassword } = req.body;
 
     if (!masterPassword) {
@@ -41,6 +42,7 @@ export async function createItem(req: AuthRequest, res: Response): Promise<void>
       url,
       notes,
       tags,
+      folderId,
     });
 
     res.status(201).json({
@@ -126,6 +128,85 @@ export async function deleteItem(req: AuthRequest, res: Response): Promise<void>
     res.status(500).json({
       success: false,
       error: { code: 'INTERNAL_ERROR', message: 'Failed to delete item' },
+    });
+  }
+}
+
+export async function getTags(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const tags = await vaultService.getTags(req.userId!);
+    res.json({ success: true, data: tags });
+  } catch (err) {
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: 'Failed to get tags' },
+    });
+  }
+}
+
+export async function exportItems(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const { masterPassword } = req.query;
+    if (!masterPassword || typeof masterPassword !== 'string') {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: '主密码不能为空' },
+      });
+      return;
+    }
+
+    console.log(`[Export] 用户 ${req.userId} 开始导出数据`);
+    const data = await vaultService.exportAll(req.userId!, masterPassword);
+    console.log(`[Export] 导出完成, 用户=${req.userId}`);
+
+    res.json({ success: true, data });
+  } catch (err) {
+    console.error('[Export] 导出失败:', err);
+    const message = err instanceof Error ? err.message : '';
+    if (message.includes('decrypt') || message.includes('HMAC')) {
+      res.status(401).json({
+        success: false,
+        error: { code: 'DECRYPT_FAILED', message: '主密码不正确，无法解密数据' },
+      });
+      return;
+    }
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: '导出失败' },
+    });
+  }
+}
+
+export async function importItems(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const { masterPassword, data } = req.body;
+
+    if (!masterPassword || typeof masterPassword !== 'string') {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: '主密码不能为空' },
+      });
+      return;
+    }
+
+    if (!data || typeof data !== 'object') {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: '导入数据不能为空' },
+      });
+      return;
+    }
+
+    console.log(`[Import] 用户 ${req.userId} 开始导入数据`);
+    const result = await vaultService.importAll(req.userId!, masterPassword, data);
+    console.log(`[Import] 导入完成: ${result.foldersImported} 文件夹, ${result.itemsImported} 密码项`);
+
+    res.json({ success: true, data: result });
+  } catch (err) {
+    console.error('[Import] 导入失败:', err);
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: '导入失败' },
     });
   }
 }

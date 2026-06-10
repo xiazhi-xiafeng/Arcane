@@ -16,10 +16,23 @@ export const users = sqliteTable('users', {
   lastLoginAt: text('last_login_at'),
 });
 
+// 文件夹表
+export const folders = sqliteTable('folders', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  icon: text('icon').default('folder'),
+  color: text('color').default('#1a237e'),
+  sortOrder: integer('sort_order').default(0),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
 // 密码项表
 export const vaultItems = sqliteTable('vault_items', {
   id: text('id').primaryKey(),
   userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  folderId: text('folder_id').references(() => folders.id, { onDelete: 'set null' }),
   title: text('title').notNull(),
   username: text('username'),
   password: text('password').notNull(),

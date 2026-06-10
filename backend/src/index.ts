@@ -5,6 +5,8 @@ import helmet from 'helmet';
 import { authRouter } from './routes/auth.routes.js';
 import { vaultRouter } from './routes/vault.routes.js';
 import { settingsRouter } from './routes/settings.routes.js';
+import { twoFactorRouter } from './routes/2fa.routes.js';
+import { folderRouter } from './routes/folder.routes.js';
 import { errorHandler } from './middleware/errorHandler.js';
 
 // 全局未处理异常捕获
@@ -28,7 +30,9 @@ app.use(express.json({ limit: '10mb' }));
 // 路由
 app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/vault', vaultRouter);
+app.use('/api/v1/folders', folderRouter);
 app.use('/api/v1/settings', settingsRouter);
+app.use('/api/v1/2fa', twoFactorRouter);
 
 // 健康检查
 app.get('/api/health', (_req, res) => {

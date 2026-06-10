@@ -1,0 +1,178 @@
+import { getDb } from '../config/database.js';
+import { folders, vaultItems } from '../models/schema.js';
+import { eq, and, asc } from 'drizzle-orm';
+import { generateId } from '../config/jwt.js';
+
+export interface FolderInput {
+  name: string;
+  icon?: string;
+  color?: string;
+}
+
+export interface FolderOutput {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  sortOrder: number;
+  itemCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export class FolderService {
+  async list(userId: string): Promise<FolderOutput[]> {
+    const db = getDb();
+    const rows = await db
+      .select()
+      .from(folders)
+      .where(eq(folders.userId, userId))
+      .orderBy(asc(folders.sortOrder));
+
+    // 统计每个文件夹下的密码项数量
+    return rows.map((row) => {
+      const count = db
+        .select()
+        .from(vaultItems)
+        .where(
+          and(
+            eq(vaultItems.userId, userId),
+            eq(vaultItems.folderId, row.id),
+          ),
+        )
+        .all()
+        .length;
+
+      return {
+        id: row.id,
+        name: row.name,
+        icon: row.icon ?? 'folder',
+        color: row.color ?? '#1a237e',
+        sortOrder: row.sortOrder ?? 0,
+        itemCount: count,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+      };
+    });
+  }
+
+  async create(userId: string, input: FolderInput): Promise<FolderOutput> {
+    const db = getDb();
+    const id = generateId();
+    const now = new Date().toISOString();
+
+    // 获取当前最大排序值
+    const existing = await db
+      .select()
+      .from(folders)
+      .where(eq(folders.userId, userId))
+      .orderBy(asc(folders.sortOrder))
+      .all();
+
+    const maxOrder = existing.length > 0
+      ? Math.max(...existing.map((f) => f.sortOrder ?? 0))
+      : -1;
+
+    await db.insert(folders).values({
+      id,
+      userId,
+      name: input.name,
+      icon: input.icon ?? 'folder',
+      color: input.color ?? '#1a237e',
+      sortOrder: maxOrder + 1,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    return {
+      id,
+      name: input.name,
+      icon: input.icon ?? 'folder',
+      color: input.color ?? '#1a237e',
+      sortOrder: maxOrder + 1,
+      itemCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+  }
+
+  async update(
+    id: string,
+    userId: string,
+    input: Partial<FolderInput>,
+  ): Promise<FolderOutput> {
+    const db = getDb();
+    const now = new Date().toISOString();
+
+    const updates: Record<string, unknown> = { updatedAt: now };
+    if (input.name !== undefined) updates.name = input.name;
+    if (input.icon !== undefined) updates.icon = input.icon;
+    if (input.color !== undefined) updates.color = input.color;
+
+    await db
+      .update(folders)
+      .set(updates)
+      .where(and(eq(folders.id, id), eq(folders.userId, userId)));
+
+    const row = await db
+      .select()
+      .from(folders)
+      .where(and(eq(folders.id, id), eq(folders.userId, userId)))
+      .get();
+
+    if (!row) {
+      throw new Error('FOLDER_NOT_FOUND');
+    }
+
+    const count = db
+      .select()
+      .from(vaultItems)
+      .where(and(eq(vaultItems.userId, userId), eq(vaultItems.folderId, id)))
+      .all()
+      .length;
+
+    return {
+      id: row.id,
+      name: row.name,
+      icon: row.icon ?? 'folder',
+      color: row.color ?? '#1a237e',
+      sortOrder: row.sortOrder ?? 0,
+      itemCount: count,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    };
+  }
+
+  async delete(id: string, userId: string): Promise<void> {
+    const db = getDb();
+
+    // 将该文件夹下的密码项设为未分类
+    await db
+      .update(vaultItems)
+      .set({ folderId: null })
+      .where(
+        and(eq(vaultItems.userId, userId), eq(vaultItems.folderId, id)),
+      );
+
+    await db
+      .delete(folders)
+      .where(and(eq(folders.id, id), eq(folders.userId, userId)));
+  }
+
+  async reorder(
+    userId: string,
+    orderedIds: string[],
+  ): Promise<void> {
+    const db = getDb();
+    for (let i = 0; i < orderedIds.length; i++) {
+      await db
+        .update(folders)
+        .set({ sortOrder: i })
+        .where(
+          and(eq(folders.id, orderedIds[i]), eq(folders.userId, userId)),
+        );
+    }
+  }
+}
+
+export const folderService = new FolderService();

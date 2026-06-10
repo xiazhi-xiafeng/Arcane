@@ -1,6 +1,6 @@
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import {
-  AppBar, Toolbar, Typography, Container, Box, Tabs, Tab,
+  AppBar, Toolbar, Typography, Container, Box, IconButton, Tooltip,
 } from '@mui/material';
 import { VpnKey, Settings } from '@mui/icons-material';
 
@@ -8,42 +8,48 @@ export function Layout() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const tabValue = location.pathname.startsWith('/settings') ? 1 : 0;
-
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
       <AppBar position="static" elevation={0} sx={{ backgroundColor: '#1a237e' }}>
         <Toolbar>
           <VpnKey sx={{ mr: 1.5 }} />
-          <Typography variant="h6" component="div" sx={{ fontWeight: 700 }}>
+          <Typography variant="h6" component="div" sx={{ fontWeight: 700, flexGrow: 1 }}>
             Arcane
           </Typography>
-          <Tabs
-            value={tabValue}
-            textColor="inherit"
-            sx={{ ml: 4 }}
-            TabIndicatorProps={{ sx: { backgroundColor: 'white' } }}
-          >
-            <Tab
-              label="保险库"
-              icon={<VpnKey />}
-              iconPosition="start"
+
+          <Tooltip title="保险库">
+            <IconButton
+              color={location.pathname.startsWith('/vault') ? 'inherit' : 'default'}
               onClick={() => navigate('/vault')}
-              sx={{ textTransform: 'none', minHeight: 48 }}
-            />
-            <Tab
-              label="设置"
-              icon={<Settings />}
-              iconPosition="start"
+              sx={{ opacity: location.pathname.startsWith('/vault') ? 1 : 0.7 }}
+            >
+              <VpnKey />
+            </IconButton>
+          </Tooltip>
+
+          <Tooltip title="设置">
+            <IconButton
+              color={location.pathname.startsWith('/settings') ? 'inherit' : 'default'}
               onClick={() => navigate('/settings')}
-              sx={{ textTransform: 'none', minHeight: 48 }}
-            />
-          </Tabs>
+              sx={{ opacity: location.pathname.startsWith('/settings') ? 1 : 0.7 }}
+            >
+              <Settings />
+            </IconButton>
+          </Tooltip>
         </Toolbar>
       </AppBar>
-      <Container maxWidth="lg" sx={{ mt: 4, mb: 4, flexGrow: 1 }}>
+
+      <Container
+        maxWidth={false}
+        sx={{
+          mt: 3, mb: 4, flexGrow: 1,
+          px: { xs: 2, md: 3 },
+          maxWidth: 1400,
+        }}
+      >
         <Outlet />
       </Container>
+
       <Box
         component="footer"
         sx={{

@@ -1,18 +1,28 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   Box, Card, CardContent, Typography, TextField, Button,
   IconButton, Dialog, DialogTitle, DialogContent, DialogActions,
   List, ListItem, ListItemButton, ListItemText, ListItemIcon,
   InputAdornment, Tooltip, Snackbar, Alert, CircularProgress,
-  Menu, MenuItem, Divider,
+  Menu, MenuItem, Divider, Chip, Select, MenuItem as MuiMenuItem,
+  FormControl, InputLabel,
 } from '@mui/material';
 import {
   Add, Search, ContentCopy, Delete, Edit, Lock,
   MoreVert, VpnKey, Logout, Refresh, Link as LinkIcon,
+  ViewList, ViewModule, Settings,
+  AutoAwesome, FileDownload, FileUpload,
 } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
-import { vaultApi } from '../services/api';
+import { vaultApi, exportApi } from '../services/api';
 import { useAuthStore } from '../stores/authStore';
+import { useVaultStore } from '../stores/vaultStore';
+import { FolderSidebar } from '../components/vault/FolderSidebar';
+import { TagChips } from '../components/vault/TagChips';
+import { TagInput } from '../components/vault/TagInput';
+import { PasswordGenerator } from '../components/vault/PasswordGenerator';
+import { SettingsDialog } from '../components/settings/SettingsDialog';
+import { useSettingsStore } from '../stores/settingsStore';
 
 interface VaultItemRow {
   id: string;
@@ -22,6 +32,7 @@ interface VaultItemRow {
   url?: string;
   notes?: string;
   tags: string[];
+  folderId: string | null;
   createdAt: string;
 }
 
@@ -35,39 +46,86 @@ export function VaultPage() {
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [editForm, setEditForm] = useState({
     title: '', username: '', password: '', url: '', notes: '',
+    tags: [] as string[], folderId: null as string | null,
   });
   const [toast, setToast] = useState({ open: false, message: '' });
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
+  const [genAnchorEl, setGenAnchorEl] = useState<null | HTMLElement>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const { logout } = useAuthStore();
+  const clipboardTimeout = useSettingsStore((s) => s.clipboardTimeout);
   const navigate = useNavigate();
 
-  const loadItems = useCallback(async () => {
+  const {
+    folders, selectedFolderId, selectedTag, searchQuery, viewMode,
+    loadFolders, loadTags, setSearchQuery, setViewMode,
+  } = useVaultStore();
+
+  const refreshAll = useCallback(async () => {
+    await Promise.all([loadFolders(), loadTags()]);
+  }, [loadFolders, loadTags]);
+
+  const refreshItems = useCallback(async () => {
     try {
-      const { data } = await vaultApi.list({ limit: 100 });
-      setItems(data.data.items || []);
+      const params: Record<string, string> = { limit: '200' };
+      if (selectedFolderId) params.folderId = selectedFolderId;
+      if (selectedTag) params.tag = selectedTag;
+
+      const { data } = await vaultApi.list(params);
+      setItems((data as { success: boolean; data: { items: VaultItemRow[] } }).data?.items ?? []);
     } catch {
       // silent
     }
-  }, []);
+  }, [selectedFolderId, selectedTag]);
 
   useEffect(() => {
     if (unlocked) {
       setLoading(true);
-      loadItems().finally(() => setLoading(false));
+      Promise.all([refreshAll(), refreshItems()]).finally(() => setLoading(false));
     }
-  }, [unlocked, loadItems]);
+  }, [unlocked]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (unlocked) {
+      refreshItems();
+    }
+  }, [selectedFolderId, selectedTag, refreshItems, unlocked]);
+
+  // 前端搜索过滤
+  const filteredItems = useMemo(() => {
+    if (!searchQuery.trim()) return items;
+    const q = searchQuery.toLowerCase();
+    return items.filter((item) =>
+      item.title.toLowerCase().includes(q) ||
+      (item.username?.toLowerCase().includes(q)) ||
+      (item.url?.toLowerCase().includes(q)) ||
+      (item.tags?.some((t) => t.toLowerCase().includes(q)))
+    );
+  }, [items, searchQuery]);
 
   const handleCopy = (text: string, label: string) => {
+    const timeoutMs = clipboardTimeout * 1000;
+    console.log('[Clipboard] 复制 "%s", %d秒后清除', label, clipboardTimeout);
     navigator.clipboard.writeText(text).then(() => {
+      console.log('[Clipboard] 剪贴板写入成功, 开始%d秒倒计时', clipboardTimeout);
       setToast({ open: true, message: `${label} 已复制` });
-      setTimeout(() => navigator.clipboard.writeText(''), 30000);
+      setTimeout(() => {
+        navigator.clipboard.writeText('').then(() => {
+          console.log('[Clipboard] 剪贴板已清除 (%d秒到期)', clipboardTimeout);
+        }).catch(() => {
+          console.warn('[Clipboard] 剪贴板清除失败（可能已手动清除）');
+        });
+      }, timeoutMs);
+    }).catch((err) => {
+      console.error('[Clipboard] 剪贴板写入失败:', err);
     });
   };
 
   const handleViewItem = async (item: VaultItemRow) => {
     try {
       const { data } = await vaultApi.get(item.id, masterPassword);
-      setSelectedItem(data.data);
+      const detail = (data as { success: boolean; data: VaultItemRow }).data;
+      setSelectedItem(detail);
       setDialogOpen(true);
     } catch {
       setToast({ open: true, message: '解密失败，主密码可能不正确' });
@@ -75,7 +133,10 @@ export function VaultPage() {
   };
 
   const handleCreate = () => {
-    setEditForm({ title: '', username: '', password: '', url: '', notes: '' });
+    setEditForm({
+      title: '', username: '', password: '', url: '', notes: '',
+      tags: [], folderId: selectedFolderId ?? null,
+    });
     setEditDialogOpen(true);
   };
 
@@ -88,10 +149,12 @@ export function VaultPage() {
         password: editForm.password,
         url: editForm.url || undefined,
         notes: editForm.notes || undefined,
+        tags: editForm.tags.length > 0 ? editForm.tags : undefined,
+        folderId: editForm.folderId,
       });
       setEditDialogOpen(false);
       setToast({ open: true, message: '密码项已添加' });
-      await loadItems();
+      await Promise.all([refreshAll(), refreshItems()]);
     } catch {
       setToast({ open: true, message: '添加失败' });
     }
@@ -101,7 +164,7 @@ export function VaultPage() {
     try {
       await vaultApi.delete(id);
       setToast({ open: true, message: '密码项已删除' });
-      await loadItems();
+      await Promise.all([refreshAll(), refreshItems()]);
     } catch {
       setToast({ open: true, message: '删除失败' });
     }
@@ -113,6 +176,69 @@ export function VaultPage() {
     logout();
     navigate('/login');
   };
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleExport = async () => {
+    setAnchorEl(null);
+    try {
+      console.log('[VaultPage] 开始导出数据');
+      const { data } = await exportApi.export(masterPassword);
+      const exportData = (data as { success: boolean; data: object }).data;
+
+      const blob = new Blob([JSON.stringify(exportData, null, 2)], {
+        type: 'application/json',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `arcane-export-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+
+      console.log('[VaultPage] 导出成功');
+      setToast({ open: true, message: '数据已导出' });
+    } catch (err) {
+      console.error('[VaultPage] 导出失败:', err);
+      setToast({ open: true, message: '导出失败，请检查主密码是否正确' });
+    }
+  };
+
+  const handleImportClick = () => {
+    setAnchorEl(null);
+    fileInputRef.current?.click();
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    try {
+      console.log('[VaultPage] 开始导入数据, 文件=%s 大小=%d', file.name, file.size);
+      const text = await file.text();
+      const importData = JSON.parse(text);
+
+      const { data } = await exportApi.import(masterPassword, importData);
+      const result = (data as { success: boolean; data: { foldersImported: number; itemsImported: number } }).data;
+
+      console.log('[VaultPage] 导入完成: %d 文件夹, %d 密码项',
+        result.foldersImported, result.itemsImported);
+      setToast({ open: true, message: `已导入 ${result.foldersImported} 个文件夹, ${result.itemsImported} 个密码项` });
+
+      await Promise.all([refreshAll(), refreshItems()]);
+    } catch (err) {
+      console.error('[VaultPage] 导入失败:', err);
+      setToast({ open: true, message: '导入失败，请检查文件格式和主密码' });
+    }
+
+    // 重置 input 以便同一文件可再次选择
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  // 当前选中的文件夹名称
+  const currentFolderName = selectedFolderId
+    ? folders.find((f) => f.id === selectedFolderId)?.name ?? '文件夹'
+    : '全部密码';
 
   // 未解锁：需要输入主密码
   if (!unlocked) {
@@ -153,113 +279,226 @@ export function VaultPage() {
   }
 
   return (
-    <Box>
-      {/* 顶部操作栏 */}
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 3 }}>
-        <TextField
-          placeholder="搜索密码项..."
-          size="small"
-          sx={{ flexGrow: 1, maxWidth: 400 }}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start"><Search /></InputAdornment>
-            ),
-          }}
-        />
-        <Box sx={{ flexGrow: 1 }} />
-        <Button variant="contained" startIcon={<Add />} onClick={handleCreate}
-          sx={{ borderRadius: 2, textTransform: 'none' }}>
-          添加密码
-        </Button>
-        <IconButton onClick={(e) => setAnchorEl(e.currentTarget)}>
-          <MoreVert />
-        </IconButton>
-        <Menu anchorEl={anchorEl} open={Boolean(anchorEl)}
-          onClose={() => setAnchorEl(null)}>
-          <MenuItem onClick={() => { setAnchorEl(null); loadItems(); }}>
-            <Refresh sx={{ mr: 1 }} /> 刷新
-          </MenuItem>
-          <Divider />
-          <MenuItem onClick={() => { setAnchorEl(null); handleLogout(); }}>
-            <Logout sx={{ mr: 1 }} /> 退出
-          </MenuItem>
-        </Menu>
-      </Box>
+    <Box sx={{ display: 'flex', gap: 3, height: '100%' }}>
+      {/* 左侧文件夹侧栏 */}
+      <FolderSidebar />
 
-      {/* 密码列表 */}
-      {loading ? (
-        <Box sx={{ textAlign: 'center', py: 4 }}>
-          <CircularProgress />
+      {/* 右侧内容区 */}
+      <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+        {/* 顶部操作栏 */}
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 2, flexWrap: 'wrap' }}>
+          <Typography variant="h5" fontWeight={600} noWrap>
+            {currentFolderName}
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            ({filteredItems.length})
+          </Typography>
+
+          <TextField
+            placeholder="搜索标题、用户名、网址..."
+            size="small"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            sx={{ flexGrow: 1, maxWidth: 360 }}
+            InputProps={{
+              startAdornment: (
+                <InputAdornment position="start"><Search /></InputAdornment>
+              ),
+            }}
+          />
+
+          <Box sx={{ display: 'flex', gap: 0.5 }}>
+            <Tooltip title="列表视图">
+              <IconButton
+                size="small"
+                color={viewMode === 'list' ? 'primary' : 'default'}
+                onClick={() => setViewMode('list')}
+              >
+                <ViewList />
+              </IconButton>
+            </Tooltip>
+            <Tooltip title="网格视图">
+              <IconButton
+                size="small"
+                color={viewMode === 'grid' ? 'primary' : 'default'}
+                onClick={() => setViewMode('grid')}
+              >
+                <ViewModule />
+              </IconButton>
+            </Tooltip>
+          </Box>
+
+          <Button variant="contained" startIcon={<Add />} onClick={handleCreate}
+            sx={{ borderRadius: 2, textTransform: 'none', flexShrink: 0 }}>
+            添加密码
+          </Button>
+
+          <IconButton onClick={(e) => setAnchorEl(e.currentTarget)} size="small">
+            <MoreVert />
+          </IconButton>
+          <Menu anchorEl={anchorEl} open={Boolean(anchorEl)}
+            onClose={() => setAnchorEl(null)}>
+            <MenuItem onClick={() => { setAnchorEl(null); Promise.all([refreshAll(), refreshItems()]); }}>
+              <Refresh sx={{ mr: 1 }} /> 刷新
+            </MenuItem>
+            <Divider />
+            <MenuItem onClick={handleExport}>
+              <FileDownload sx={{ mr: 1 }} /> 导出数据
+            </MenuItem>
+            <MenuItem onClick={handleImportClick}>
+              <FileUpload sx={{ mr: 1 }} /> 导入数据
+            </MenuItem>
+            <Divider />
+            <MenuItem onClick={() => { setAnchorEl(null); handleLogout(); }}>
+              <Logout sx={{ mr: 1 }} /> 退出
+            </MenuItem>
+            <Divider />
+            <MenuItem onClick={() => { setAnchorEl(null); setSettingsOpen(true); }}>
+              <Settings sx={{ mr: 1 }} /> 设置
+            </MenuItem>
+          </Menu>
         </Box>
-      ) : items.length === 0 ? (
-        <Card sx={{ borderRadius: 4, textAlign: 'center', py: 6 }}>
-          <CardContent>
-            <Lock sx={{ fontSize: 48, color: 'text.disabled', mb: 2 }} />
-            <Typography variant="h6" color="text.secondary">
-              保险库为空
-            </Typography>
-            <Typography variant="body2" color="text.disabled" sx={{ mb: 3 }}>
-              点击"添加密码"保存你的第一个密码
-            </Typography>
-            <Button variant="outlined" startIcon={<Add />} onClick={handleCreate}
-              sx={{ borderRadius: 2, textTransform: 'none' }}>
-              添加密码
-            </Button>
-          </CardContent>
-        </Card>
-      ) : (
-        <Card sx={{ borderRadius: 4 }}>
-          <List disablePadding>
-            {items.map((item, idx) => (
-              <Box key={item.id}>
-                {idx > 0 && <Divider />}
-                <ListItem
-                  secondaryAction={
-                    <Box sx={{ display: 'flex', gap: 0.5 }}>
-                      <Tooltip title="复制密码">
-                        <IconButton onClick={() => handleCopy(item.password, '密码')}>
-                          <ContentCopy />
-                        </IconButton>
-                      </Tooltip>
-                      <Tooltip title="查看详情">
-                        <IconButton onClick={() => handleViewItem(item)}>
-                          <Edit />
-                        </IconButton>
-                      </Tooltip>
-                      <Tooltip title="删除">
-                        <IconButton onClick={() => handleDelete(item.id)}>
-                          <Delete />
-                        </IconButton>
-                      </Tooltip>
-                    </Box>
-                  }
-                >
-                  <ListItemButton onClick={() => handleViewItem(item)} sx={{ borderRadius: 2 }}>
-                    <ListItemIcon>
-                      {item.url ? <LinkIcon color="primary" /> : <VpnKey color="action" />}
-                    </ListItemIcon>
-                    <ListItemText
-                      primary={item.title}
-                      secondary={
-                        <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
-                          {item.username && (
-                            <Typography variant="caption">{item.username}</Typography>
-                          )}
-                          {item.url && (
-                            <Typography variant="caption" color="text.disabled">
-                              {item.url}
-                            </Typography>
-                          )}
+
+        {/* 标签筛选条 */}
+        <TagChips />
+
+        {/* 内容区 */}
+        <Box sx={{ mt: 2 }}>
+          {loading ? (
+            <Box sx={{ textAlign: 'center', py: 6 }}>
+              <CircularProgress />
+            </Box>
+          ) : filteredItems.length === 0 ? (
+            <Card sx={{ borderRadius: 4, textAlign: 'center', py: 6 }}>
+              <CardContent>
+                <Lock sx={{ fontSize: 48, color: 'text.disabled', mb: 2 }} />
+                <Typography variant="h6" color="text.secondary">
+                  {searchQuery ? '没有匹配的密码项' : '保险库为空'}
+                </Typography>
+                <Typography variant="body2" color="text.disabled" sx={{ mb: 3 }}>
+                  {searchQuery ? '尝试其他搜索词' : '点击"添加密码"保存你的第一个密码'}
+                </Typography>
+                {!searchQuery && (
+                  <Button variant="outlined" startIcon={<Add />} onClick={handleCreate}
+                    sx={{ borderRadius: 2, textTransform: 'none' }}>
+                    添加密码
+                  </Button>
+                )}
+              </CardContent>
+            </Card>
+          ) : viewMode === 'list' ? (
+            <Card sx={{ borderRadius: 4 }}>
+              <List disablePadding>
+                {filteredItems.map((item, idx) => (
+                  <Box key={item.id}>
+                    {idx > 0 && <Divider />}
+                    <ListItem
+                      secondaryAction={
+                        <Box sx={{ display: 'flex', gap: 0.5 }}>
+                          <Tooltip title="复制密码">
+                            <IconButton onClick={() => handleCopy(item.password, '密码')}>
+                              <ContentCopy />
+                            </IconButton>
+                          </Tooltip>
+                          <Tooltip title="查看详情">
+                            <IconButton onClick={() => handleViewItem(item)}>
+                              <Edit />
+                            </IconButton>
+                          </Tooltip>
+                          <Tooltip title="删除">
+                            <IconButton onClick={() => handleDelete(item.id)}>
+                              <Delete />
+                            </IconButton>
+                          </Tooltip>
                         </Box>
                       }
-                    />
-                  </ListItemButton>
-                </ListItem>
-              </Box>
-            ))}
-          </List>
-        </Card>
-      )}
+                    >
+                      <ListItemButton onClick={() => handleViewItem(item)} sx={{ borderRadius: 2 }}>
+                        <ListItemIcon>
+                          {item.url ? <LinkIcon color="primary" /> : <VpnKey color="action" />}
+                        </ListItemIcon>
+                        <ListItemText
+                          primary={item.title}
+                          secondary={
+                            <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+                              {item.username && (
+                                <Typography variant="caption">{item.username}</Typography>
+                              )}
+                              {item.url && (
+                                <Typography variant="caption" color="text.disabled" noWrap sx={{ maxWidth: 200 }}>
+                                  {item.url}
+                                </Typography>
+                              )}
+                              {item.tags.length > 0 && (
+                                <Box sx={{ display: 'flex', gap: 0.5 }}>
+                                  {item.tags.map((tag) => (
+                                    <Chip key={tag} label={tag} size="small" variant="outlined"
+                                      sx={{ height: 20, fontSize: 10 }} />
+                                  ))}
+                                </Box>
+                              )}
+                            </Box>
+                          }
+                        />
+                      </ListItemButton>
+                    </ListItem>
+                  </Box>
+                ))}
+              </List>
+            </Card>
+          ) : (
+            /* 网格视图 */
+            <Box sx={{
+              display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+              gap: 2,
+            }}>
+              {filteredItems.map((item) => (
+                <Card key={item.id} sx={{ borderRadius: 3, cursor: 'pointer' }}
+                  onClick={() => handleViewItem(item)}>
+                  <CardContent sx={{ pb: 1, '&:last-child': { pb: 1 } }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
+                      {item.url ? <LinkIcon color="primary" fontSize="small" /> : <VpnKey color="action" fontSize="small" />}
+                      <Typography variant="subtitle1" fontWeight={600} noWrap>
+                        {item.title}
+                      </Typography>
+                    </Box>
+                    {item.username && (
+                      <Typography variant="body2" color="text.secondary" noWrap>
+                        {item.username}
+                      </Typography>
+                    )}
+                    {item.url && (
+                      <Typography variant="caption" color="text.disabled" noWrap sx={{ display: 'block', mb: 0.5 }}>
+                        {item.url}
+                      </Typography>
+                    )}
+                    {item.tags.length > 0 && (
+                      <Box sx={{ display: 'flex', gap: 0.5, mt: 1, flexWrap: 'wrap' }}>
+                        {item.tags.map((tag) => (
+                          <Chip key={tag} label={tag} size="small" variant="outlined"
+                            sx={{ height: 20, fontSize: 10 }} />
+                        ))}
+                      </Box>
+                    )}
+                  </CardContent>
+                  <Box sx={{ display: 'flex', justifyContent: 'flex-end', px: 1, pb: 1 }}>
+                    <Tooltip title="复制密码">
+                      <IconButton size="small" onClick={(e) => { e.stopPropagation(); handleCopy(item.password, '密码'); }}>
+                        <ContentCopy fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                    <Tooltip title="删除">
+                      <IconButton size="small" onClick={(e) => { e.stopPropagation(); handleDelete(item.id); }}>
+                        <Delete fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  </Box>
+                </Card>
+              ))}
+            </Box>
+          )}
+        </Box>
+      </Box>
 
       {/* 查看详情对话框 */}
       <Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} maxWidth="sm" fullWidth>
@@ -301,6 +540,13 @@ export function VaultPage() {
                 <TextField label="备注" value={selectedItem.notes} fullWidth multiline
                   InputProps={{ readOnly: true }} />
               )}
+              {selectedItem.tags.length > 0 && (
+                <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
+                  {selectedItem.tags.map((tag) => (
+                    <Chip key={tag} label={tag} size="small" />
+                  ))}
+                </Box>
+              )}
             </Box>
           )}
         </DialogContent>
@@ -319,11 +565,51 @@ export function VaultPage() {
             <TextField label="用户名" value={editForm.username}
               onChange={(e) => setEditForm({ ...editForm, username: e.target.value })} />
             <TextField label="密码 *" type="password" value={editForm.password}
-              onChange={(e) => setEditForm({ ...editForm, password: e.target.value })} />
+              onChange={(e) => setEditForm({ ...editForm, password: e.target.value })}
+              InputProps={{
+                endAdornment: (
+                  <InputAdornment position="end">
+                    <Tooltip title="密码生成器">
+                      <IconButton
+                        size="small"
+                        onClick={(e) => {
+                    console.log('[VaultPage] 打开密码生成器');
+                    setGenAnchorEl(e.currentTarget as HTMLElement);
+                  }}
+                      >
+                        <AutoAwesome fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  </InputAdornment>
+                ),
+              }}
+            />
             <TextField label="网址" value={editForm.url}
               onChange={(e) => setEditForm({ ...editForm, url: e.target.value })} />
             <TextField label="备注" value={editForm.notes} multiline rows={2}
               onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })} />
+
+            {/* 文件夹选择 */}
+            <FormControl size="small" fullWidth>
+              <InputLabel>文件夹</InputLabel>
+              <Select
+                value={editForm.folderId ?? ''}
+                label="文件夹"
+                onChange={(e) => setEditForm({ ...editForm, folderId: e.target.value || null })}
+              >
+                <MuiMenuItem value="">未分类</MuiMenuItem>
+                {folders.map((f) => (
+                  <MuiMenuItem key={f.id} value={f.id}>{f.name}</MuiMenuItem>
+                ))}
+              </Select>
+            </FormControl>
+
+            {/* 标签输入 */}
+            <TagInput
+              value={editForm.tags}
+              onChange={(tags) => setEditForm({ ...editForm, tags })}
+              label="标签"
+            />
           </Box>
         </DialogContent>
         <DialogActions>
@@ -335,6 +621,31 @@ export function VaultPage() {
           </Button>
         </DialogActions>
       </Dialog>
+
+      {/* 密码生成器 */}
+      <PasswordGenerator
+        open={Boolean(genAnchorEl)}
+        anchorEl={genAnchorEl}
+        onClose={() => setGenAnchorEl(null)}
+        onFill={(pwd) => {
+          console.log('[VaultPage] 密码生成器填入, 长度=%d', pwd.length);
+          setEditForm({ ...editForm, password: pwd });
+          setGenAnchorEl(null);
+          console.log('[VaultPage] editForm.password 已更新');
+        }}
+      />
+
+      {/* 设置对话框 */}
+      <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+
+      {/* 隐藏的文件上传 input（用于导入） */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".json"
+        hidden
+        onChange={handleImportFile}
+      />
 
       {/* Toast 提示 */}
       <Snackbar open={toast.open} autoHideDuration={3000}

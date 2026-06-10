@@ -58,7 +58,7 @@ export const authApi = {
 
 // Vault API
 export const vaultApi = {
-  list: (params?: { page?: number; limit?: number; search?: string }) =>
+  list: (params?: { page?: number; limit?: number; search?: string; tag?: string; folderId?: string }) =>
     api.get('/vault/items', { params }),
 
   get: (id: string, masterPassword: string) =>
@@ -72,6 +72,7 @@ export const vaultApi = {
     url?: string;
     notes?: string;
     tags?: string[];
+    folderId?: string | null;
   }) => api.post('/vault/items', data),
 
   update: (id: string, data: {
@@ -81,6 +82,8 @@ export const vaultApi = {
     password?: string;
     url?: string;
     notes?: string;
+    tags?: string[];
+    folderId?: string | null;
   }) => api.put(`/vault/items/${id}`, data),
 
   delete: (id: string) => api.delete(`/vault/items/${id}`),
@@ -90,4 +93,34 @@ export const vaultApi = {
 export const settingsApi = {
   get: () => api.get('/settings'),
   update: (data: Record<string, unknown>) => api.put('/settings', data),
+};
+
+// Folder API
+export const folderApi = {
+  list: () => api.get('/folders'),
+
+  create: (data: { name: string; icon?: string; color?: string }) =>
+    api.post('/folders', data),
+
+  update: (id: string, data: { name?: string; icon?: string; color?: string }) =>
+    api.put(`/folders/${id}`, data),
+
+  delete: (id: string) => api.delete(`/folders/${id}`),
+
+  reorder: (orderedIds: string[]) =>
+    api.put('/folders/reorder', { orderedIds }),
+};
+
+// Tag API
+export const tagApi = {
+  list: () => api.get('/vault/tags'),
+};
+
+// Export/Import API
+export const exportApi = {
+  export: (masterPassword: string) =>
+    api.get('/vault/export', { params: { masterPassword } }),
+
+  import: (masterPassword: string, data: object) =>
+    api.post('/vault/import', { masterPassword, data }),
 };
