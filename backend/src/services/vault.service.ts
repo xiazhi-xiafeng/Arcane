@@ -1,6 +1,6 @@
 import { getDb } from '../config/database.js';
 import { vaultItems, folders } from '../models/schema.js';
-import { eq, and, isNull } from 'drizzle-orm';
+import { eq, and, isNull, sql, desc } from 'drizzle-orm';
 import { generateId } from '../config/jwt.js';
 import { encryptPipeline, decryptPipeline } from '../crypto/index.js';
 import type { EncryptedPacket } from '../crypto/index.js';
@@ -108,13 +108,22 @@ export class VaultService {
       }
     }
 
-    const allRows = await db
+    // 数据库级分页（避免全表加载到内存）
+    const whereClause = and(...conditions);
+
+    const countResult = await db
+      .select({ count: sql<number>`count(*)` })
+      .from(vaultItems)
+      .where(whereClause);
+    const total = countResult[0]?.count ?? 0;
+
+    const paged = await db
       .select()
       .from(vaultItems)
-      .where(and(...conditions));
-    // 简单分页（加密数据无法在数据库层面搜索）
-    const total = allRows.length;
-    const paged = allRows.slice(offset, offset + limit);
+      .where(whereClause)
+      .orderBy(desc(vaultItems.createdAt))
+      .limit(limit)
+      .offset(offset);
 
     // 返回密文（不解密 - 前端可能只显示元数据）
     return {

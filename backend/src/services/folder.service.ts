@@ -1,6 +1,6 @@
 import { getDb } from '../config/database.js';
 import { folders, vaultItems } from '../models/schema.js';
-import { eq, and, asc } from 'drizzle-orm';
+import { eq, and, asc, isNull } from 'drizzle-orm';
 import { generateId } from '../config/jwt.js';
 
 export interface FolderInput {
@@ -30,31 +30,37 @@ export class FolderService {
       .where(eq(folders.userId, userId))
       .orderBy(asc(folders.sortOrder));
 
-    // 统计每个文件夹下的密码项数量
-    return rows.map((row) => {
-      const count = db
-        .select()
-        .from(vaultItems)
-        .where(
-          and(
-            eq(vaultItems.userId, userId),
-            eq(vaultItems.folderId, row.id),
-          ),
-        )
-        .all()
-        .length;
+    // 批量统计所有文件夹的密码项数量（避免 N+1 查询）
+    const allItems = db
+      .select({
+        folderId: vaultItems.folderId,
+      })
+      .from(vaultItems)
+      .where(
+        and(
+          eq(vaultItems.userId, userId),
+          isNull(vaultItems.deletedAt),
+        ),
+      )
+      .all();
 
-      return {
-        id: row.id,
-        name: row.name,
-        icon: row.icon ?? 'folder',
-        color: row.color ?? '#1a237e',
-        sortOrder: row.sortOrder ?? 0,
-        itemCount: count,
-        createdAt: row.createdAt,
-        updatedAt: row.updatedAt,
-      };
-    });
+    const countMap = new Map<string, number>();
+    for (const item of allItems) {
+      if (item.folderId) {
+        countMap.set(item.folderId, (countMap.get(item.folderId) ?? 0) + 1);
+      }
+    }
+
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      icon: row.icon ?? 'folder',
+      color: row.color ?? '#1a237e',
+      sortOrder: row.sortOrder ?? 0,
+      itemCount: countMap.get(row.id) ?? 0,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    }));
   }
 
   async create(userId: string, input: FolderInput): Promise<FolderOutput> {
@@ -128,9 +134,9 @@ export class FolderService {
     }
 
     const count = db
-      .select()
+      .select({ folderId: vaultItems.folderId })
       .from(vaultItems)
-      .where(and(eq(vaultItems.userId, userId), eq(vaultItems.folderId, id)))
+      .where(and(eq(vaultItems.userId, userId), eq(vaultItems.folderId, id), isNull(vaultItems.deletedAt)))
       .all()
       .length;
 

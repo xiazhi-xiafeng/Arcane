@@ -96,6 +96,8 @@ export function getDb() {
         created_at TEXT NOT NULL,
         revoked_at TEXT
       );
+
+      CREATE INDEX IF NOT EXISTS idx_audit_user_time ON audit_logs(user_id, created_at DESC);
     `);
 
     // 增量迁移：为已有数据库添加新列
