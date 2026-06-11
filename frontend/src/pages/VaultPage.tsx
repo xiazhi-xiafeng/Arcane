@@ -120,36 +120,39 @@ export function VaultPage() {
     }
   }, [selectedFolderId, selectedTag, refreshItems, unlocked]);
 
-  // 前端搜索过滤
+  // 前端搜索和标签过滤
   const filteredItems = useMemo(() => {
-    if (!searchQuery.trim()) return items;
-    const q = searchQuery.toLowerCase();
-    return items.filter((item) =>
-      item.title.toLowerCase().includes(q) ||
-      (item.username?.toLowerCase().includes(q)) ||
-      (item.url?.toLowerCase().includes(q)) ||
-      (item.tags?.some((t) => t.toLowerCase().includes(q)))
-    );
-  }, [items, searchQuery]);
+    let result = items;
+    // 标签筛选
+    if (selectedTag) {
+      result = result.filter((item) => item.tags?.includes(selectedTag));
+    }
+    // 搜索过滤
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      result = result.filter((item) =>
+        item.title.toLowerCase().includes(q) ||
+        (item.username?.toLowerCase().includes(q)) ||
+        (item.url?.toLowerCase().includes(q)) ||
+        (item.tags?.some((t) => t.toLowerCase().includes(q)))
+      );
+    }
+    return result;
+  }, [items, searchQuery, selectedTag]);
 
-  const handleCopy = (text: string, label: string, itemId?: string) => {
+  const handleCopy = (text: string, label: string) => {
     const timeoutMs = clipboardTimeout * 1000;
     const isPassword = label === '密码';
     navigator.clipboard.writeText(text).then(() => {
       setToast({
         open: true,
         message: isPassword
-          ? `${label} 已复制，${clipboardTimeout}秒后自动清除剪贴板并隐藏`
+          ? `${label} 已复制，${clipboardTimeout}秒后自动清除剪贴板`
           : `${label} 已复制`,
       });
-      // 复制密码后临时显示，超时后重新隐藏
-      if (itemId && isPassword) {
-        scheduleHideReveal(itemId);
-      }
-      // 定时清除剪贴板：先写入空字符串，再尝试用 ClipboardItem 覆盖
+      // 定时清除剪贴板
       setTimeout(() => {
         navigator.clipboard.writeText('').catch(() => {});
-        // 额外尝试用 ClipboardItem 彻底清除（部分浏览器支持）
         if (navigator.clipboard.write) {
           try {
             const emptyBlob = new Blob([''], { type: 'text/plain' });
@@ -157,7 +160,7 @@ export function VaultPage() {
           } catch { /* ClipboardItem 不可用 */ }
         }
         if (isPassword) {
-          setToast({ open: true, message: '密码已隐藏，剪贴板已清除' });
+          setToast({ open: true, message: '剪贴板已自动清除' });
         }
       }, timeoutMs);
     }).catch((err) => {
@@ -554,7 +557,7 @@ export function VaultPage() {
                             </IconButton>
                           </Tooltip>
                           <Tooltip title="复制密码">
-                            <IconButton onClick={() => handleCopy(item.password, '密码', item.id)}>
+                            <IconButton onClick={() => handleCopy(item.password, '密码')}>
                               <ContentCopy />
                             </IconButton>
                           </Tooltip>
@@ -649,7 +652,7 @@ export function VaultPage() {
                       </IconButton>
                     </Tooltip>
                     <Tooltip title="复制密码">
-                      <IconButton size="small" onClick={(e) => { e.stopPropagation(); handleCopy(item.password, '密码', item.id); }}>
+                      <IconButton size="small" onClick={(e) => { e.stopPropagation(); handleCopy(item.password, '密码'); }}>
                         <ContentCopy fontSize="small" />
                       </IconButton>
                     </Tooltip>
@@ -697,7 +700,7 @@ export function VaultPage() {
                       <IconButton onClick={() => selectedItem && toggleReveal(selectedItem.id)}>
                         {selectedItem && revealedItems.has(selectedItem.id) ? <VisibilityOff /> : <Visibility />}
                       </IconButton>
-                      <IconButton onClick={() => selectedItem && handleCopy(selectedItem.password, '密码', selectedItem.id)}>
+                      <IconButton onClick={() => selectedItem && handleCopy(selectedItem.password, '密码')}>
                         <ContentCopy />
                       </IconButton>
                     </InputAdornment>

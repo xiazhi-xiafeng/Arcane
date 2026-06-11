@@ -280,10 +280,31 @@ export class VaultService {
         titlePacket.shamirShards.slice(0, 3),
       );
 
+      let username: string | undefined;
+      if (row.username) {
+        const packet = this.unpackEncrypted(row.username);
+        username = await decryptPipeline(packet, masterPassword, packet.shamirShards.slice(0, 3));
+      }
+
+      let url: string | undefined;
+      if (row.url) {
+        const packet = this.unpackEncrypted(row.url);
+        url = await decryptPipeline(packet, masterPassword, packet.shamirShards.slice(0, 3));
+      }
+
+      let notes: string | undefined;
+      if (row.notes) {
+        const packet = this.unpackEncrypted(row.notes);
+        notes = await decryptPipeline(packet, masterPassword, packet.shamirShards.slice(0, 3));
+      }
+
       return {
         id: row.id,
         title: decryptedTitle,
+        username,
         password: decryptedPassword,
+        url,
+        notes,
         tags: this.parseTagsSafely(row.tags, row.id),
         folderId: row.folderId ?? null,
         createdAt: row.createdAt,
