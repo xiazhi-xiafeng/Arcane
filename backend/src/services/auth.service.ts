@@ -1,6 +1,6 @@
 import { getDb } from '../config/database.js';
 import { users } from '../models/schema.js';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { generateId } from '../config/jwt.js';
 import {
   hashPassword,
@@ -33,44 +33,51 @@ export interface UserInfo {
 
 export class AuthService {
   async register(input: RegisterInput): Promise<LoginResult> {
-    console.info('[Auth-Service] register() 开始 | username=%s | role=%s', input.username, input.role ?? 'user');
+    console.info('[Auth-Service] register() 开始 | username=%s', input.username);
     const db = getDb();
 
-    // 检查用户名是否已存在
-    const existing = await db.select({ id: users.id }).from(users).where(eq(users.username, input.username)).limit(1);
-    if (existing.length > 0) {
-      throw new Error('AUTH_USERNAME_EXISTS');
-    }
-
-    const id = generateId();
-    const now = new Date().toISOString();
-
-    console.info('[Auth-Service] register() Argon2id 哈希主密码 | userId=%s', id);
-    // Argon2id 哈希主密码
+    // Argon2id 哈希主密码（在事务外执行，避免长时间持有锁）
     const { hash, salt } = await hashPassword(input.masterPassword);
 
-    console.info('[Auth-Service] register() 生成 Shamir 分片 | userId=%s', id);
     // 生成 Shamir 分片
     const dummyKey = Buffer.from(input.masterPassword).subarray(0, 32);
     const shards = splitSecret(dummyKey, 5, 3);
 
-    console.info('[Auth-Service] register() 写入数据库 | userId=%s', id);
-    await db.insert(users).values({
-      id,
-      username: input.username,
-      role: input.role ?? 'user',
-      masterPasswordHash: hash,
-      masterPasswordSalt: salt,
-      passwordHint: input.passwordHint || null,
-      twoFactorEnabled: 0,
-      shamirShards: JSON.stringify(shards),
-      shamirThreshold: 3,
-      createdAt: now,
-      updatedAt: now,
+    const id = generateId();
+    const now = new Date().toISOString();
+
+    // 使用事务确保用户名检查和插入的原子性，避免竞态条件
+    const result = await db.transaction(async (tx) => {
+      // 在事务内检查用户名是否已存在
+      const existing = await tx.select({ id: users.id }).from(users).where(eq(users.username, input.username)).limit(1);
+      if (existing.length > 0) {
+        throw new Error('AUTH_USERNAME_EXISTS');
+      }
+
+      // 在事务内计数，决定角色（第一个用户为管理员）
+      const countResult = await tx.select({ count: sql<number>`count(*)` }).from(users);
+      const userCount = countResult[0]?.count ?? 0;
+      const role = input.role ?? (userCount === 0 ? 'admin' : 'user');
+
+      await tx.insert(users).values({
+        id,
+        username: input.username,
+        role,
+        masterPasswordHash: hash,
+        masterPasswordSalt: salt,
+        passwordHint: input.passwordHint || null,
+        twoFactorEnabled: 0,
+        shamirShards: JSON.stringify(shards),
+        shamirThreshold: 3,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      return { userId: id, username: input.username, role };
     });
 
-    console.info('[Auth-Service] register() 完成 | userId=%s', id);
-    return { userId: id, username: input.username, role: input.role ?? 'user', requires2FA: false };
+    console.info('[Auth-Service] register() 完成 | userId=%s | role=%s', result.userId, result.role);
+    return { ...result, requires2FA: false };
   }
 
   async login(username: string, masterPassword: string): Promise<LoginResult> {

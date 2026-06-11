@@ -25,15 +25,10 @@ export async function register(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    // 第一个注册的用户自动成为管理员
-    const existingUsers = await authService.listUsers();
-    const role: 'admin' | 'user' = existingUsers.length === 0 ? 'admin' : 'user';
-
     const result = await authService.register({
       username,
       masterPassword,
       passwordHint: masterPasswordHint,
-      role,
     });
     const tokens = generateTokenPair(result.userId);
 

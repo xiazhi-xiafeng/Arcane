@@ -104,6 +104,27 @@ export function getDb() {
     `);
 
     // 增量迁移：为已有数据库添加新列
+    const userColumns = sqlite.prepare("PRAGMA table_info('users')").all() as Array<{ name: string }>;
+    const userColumnNames = userColumns.map((c) => c.name);
+    if (!userColumnNames.includes('username')) {
+      sqlite.exec('ALTER TABLE users ADD COLUMN username TEXT');
+      // 为已有用户设置默认用户名
+      sqlite.exec("UPDATE users SET username = 'user_' || substr(id, 1, 8) WHERE username IS NULL");
+      console.log('[DB] 迁移: 添加 users.username 列');
+    }
+    if (!userColumnNames.includes('role')) {
+      sqlite.exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'");
+      // 第一个用户自动设为管理员
+      sqlite.exec("UPDATE users SET role = 'admin' WHERE id = (SELECT id FROM users ORDER BY created_at ASC LIMIT 1)");
+      console.log('[DB] 迁移: 添加 users.role 列');
+    }
+    // 创建 username 唯一索引（如果不存在）
+    const usernameIndexes = sqlite.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='users_username_unique'").all() as Array<{ name: string }>;
+    if (usernameIndexes.length === 0 && userColumnNames.includes('username')) {
+      sqlite.exec('CREATE UNIQUE INDEX users_username_unique ON users(username)');
+      console.log('[DB] 迁移: 创建 users.username 唯一索引');
+    }
+
     const columns = sqlite.prepare("PRAGMA table_info('vault_items')").all() as Array<{ name: string }>;
     const columnNames = columns.map((c) => c.name);
     if (!columnNames.includes('expires_at')) {
