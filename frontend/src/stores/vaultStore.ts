@@ -21,6 +21,7 @@ export interface VaultItemData {
   notes?: string;
   tags: string[];
   folderId: string | null;
+  vaultId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -42,6 +43,9 @@ interface VaultState {
   tagsLoading: boolean;
   itemsLoading: boolean;
 
+  // 错误状态
+  lastError: string | null;
+
   // 操作
   loadFolders: () => Promise<void>;
   loadTags: () => Promise<void>;
@@ -60,6 +64,15 @@ interface VaultState {
   createItem: (data: Parameters<typeof vaultApi.create>[0]) => Promise<void>;
   updateItem: (id: string, data: Parameters<typeof vaultApi.update>[1]) => Promise<void>;
   deleteItem: (id: string) => Promise<void>;
+
+  clearError: () => void;
+}
+
+/** 提取错误消息 */
+function getErrorMessage(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  if (typeof err === 'string') return err;
+  return '未知错误';
 }
 
 export const useVaultStore = create<VaultState>((set, get) => ({
@@ -73,27 +86,38 @@ export const useVaultStore = create<VaultState>((set, get) => ({
   foldersLoading: false,
   tagsLoading: false,
   itemsLoading: false,
+  lastError: null,
 
   // ─── 加载数据 ───
   loadFolders: async () => {
-    set({ foldersLoading: true });
+    console.info('[VaultStore] loadFolders: 开始加载文件夹');
+    set({ foldersLoading: true, lastError: null });
     try {
       const { data } = await folderApi.list();
-      set({ folders: (data as { success: boolean; data: FolderData[] }).data ?? [] });
-    } catch {
-      // silent
+      const folders = (data as { success: boolean; data: FolderData[] }).data ?? [];
+      console.info('[VaultStore] loadFolders: 成功 | count=%d', folders.length);
+      set({ folders });
+    } catch (err) {
+      const msg = getErrorMessage(err);
+      console.error('[VaultStore] loadFolders: 失败 | error=%s', msg);
+      set({ lastError: `加载文件夹失败: ${msg}` });
     } finally {
       set({ foldersLoading: false });
     }
   },
 
   loadTags: async () => {
-    set({ tagsLoading: true });
+    console.info('[VaultStore] loadTags: 开始加载标签');
+    set({ tagsLoading: true, lastError: null });
     try {
       const { data } = await tagApi.list();
-      set({ tags: (data as { success: boolean; data: string[] }).data ?? [] });
-    } catch {
-      // silent
+      const tags = (data as { success: boolean; data: string[] }).data ?? [];
+      console.info('[VaultStore] loadTags: 成功 | count=%d', tags.length);
+      set({ tags });
+    } catch (err) {
+      const msg = getErrorMessage(err);
+      console.error('[VaultStore] loadTags: 失败 | error=%s', msg);
+      set({ lastError: `加载标签失败: ${msg}` });
     } finally {
       set({ tagsLoading: false });
     }
@@ -101,7 +125,8 @@ export const useVaultStore = create<VaultState>((set, get) => ({
 
   loadItems: async () => {
     const { selectedFolderId, selectedTag } = get();
-    set({ itemsLoading: true });
+    console.info('[VaultStore] loadItems: folderId=%s | tag=%s', selectedFolderId ?? 'all', selectedTag ?? 'all');
+    set({ itemsLoading: true, lastError: null });
     try {
       const params: Record<string, string> = { limit: '200' };
       if (selectedFolderId) params.folderId = selectedFolderId;
@@ -109,9 +134,12 @@ export const useVaultStore = create<VaultState>((set, get) => ({
 
       const { data } = await vaultApi.list(params);
       const rawItems: VaultItemData[] = (data as { success: boolean; data: { items: VaultItemData[] } }).data?.items ?? [];
+      console.info('[VaultStore] loadItems: 成功 | count=%d', rawItems.length);
       set({ items: rawItems });
-    } catch {
-      // silent
+    } catch (err) {
+      const msg = getErrorMessage(err);
+      console.error('[VaultStore] loadItems: 失败 | error=%s', msg);
+      set({ lastError: `加载密码项失败: ${msg}` });
     } finally {
       set({ itemsLoading: false });
     }
@@ -119,10 +147,12 @@ export const useVaultStore = create<VaultState>((set, get) => ({
 
   // ─── 筛选 ───
   setSelectedFolder: (id) => {
+    console.info('[VaultStore] setSelectedFolder: %s', id ?? 'all');
     set({ selectedFolderId: id, selectedTag: null });
   },
 
   setSelectedTag: (tag) => {
+    console.info('[VaultStore] setSelectedTag: %s', tag ?? 'all');
     set({ selectedTag: tag, selectedFolderId: null });
   },
 
@@ -132,34 +162,96 @@ export const useVaultStore = create<VaultState>((set, get) => ({
 
   // ─── 文件夹操作 ───
   createFolder: async (name, color) => {
-    await folderApi.create({ name, color });
-    await get().loadFolders();
+    console.info('[VaultStore] createFolder: name=%s', name);
+    set({ lastError: null });
+    try {
+      await folderApi.create({ name, color });
+      console.info('[VaultStore] createFolder: 成功');
+      await get().loadFolders();
+    } catch (err) {
+      const msg = getErrorMessage(err);
+      console.error('[VaultStore] createFolder: 失败 | error=%s', msg);
+      set({ lastError: `创建文件夹失败: ${msg}` });
+      throw err;
+    }
   },
 
   updateFolder: async (id, data) => {
-    await folderApi.update(id, data);
-    await get().loadFolders();
+    console.info('[VaultStore] updateFolder: id=%s', id);
+    set({ lastError: null });
+    try {
+      await folderApi.update(id, data);
+      console.info('[VaultStore] updateFolder: 成功');
+      await get().loadFolders();
+    } catch (err) {
+      const msg = getErrorMessage(err);
+      console.error('[VaultStore] updateFolder: 失败 | error=%s', msg);
+      set({ lastError: `更新文件夹失败: ${msg}` });
+      throw err;
+    }
   },
 
   deleteFolder: async (id) => {
-    await folderApi.delete(id);
-    set((s) => ({
-      folders: s.folders.filter((f) => f.id !== id),
-      selectedFolderId: s.selectedFolderId === id ? null : s.selectedFolderId,
-    }));
+    console.info('[VaultStore] deleteFolder: id=%s', id);
+    set({ lastError: null });
+    try {
+      await folderApi.delete(id);
+      console.info('[VaultStore] deleteFolder: 成功');
+      set((s) => ({
+        folders: s.folders.filter((f) => f.id !== id),
+        selectedFolderId: s.selectedFolderId === id ? null : s.selectedFolderId,
+      }));
+    } catch (err) {
+      const msg = getErrorMessage(err);
+      console.error('[VaultStore] deleteFolder: 失败 | error=%s', msg);
+      set({ lastError: `删除文件夹失败: ${msg}` });
+      throw err;
+    }
   },
 
   // ─── 密码项操作 ───
   createItem: async (data) => {
-    await vaultApi.create(data);
+    console.info('[VaultStore] createItem: title=%s | vaultId=%s', data.title?.substring(0, 20), data.vaultId ?? 'personal');
+    set({ lastError: null });
+    try {
+      await vaultApi.create(data);
+      console.info('[VaultStore] createItem: 成功');
+    } catch (err) {
+      const msg = getErrorMessage(err);
+      console.error('[VaultStore] createItem: 失败 | error=%s', msg);
+      set({ lastError: `创建密码项失败: ${msg}` });
+      throw err;
+    }
   },
 
   updateItem: async (id, data) => {
-    await vaultApi.update(id, data);
+    console.info('[VaultStore] updateItem: id=%s', id);
+    set({ lastError: null });
+    try {
+      await vaultApi.update(id, data);
+      console.info('[VaultStore] updateItem: 成功');
+    } catch (err) {
+      const msg = getErrorMessage(err);
+      console.error('[VaultStore] updateItem: 失败 | error=%s', msg);
+      set({ lastError: `更新密码项失败: ${msg}` });
+      throw err;
+    }
   },
 
   deleteItem: async (id) => {
-    await vaultApi.delete(id);
-    set((s) => ({ items: s.items.filter((item) => item.id !== id) }));
+    console.info('[VaultStore] deleteItem: id=%s', id);
+    set({ lastError: null });
+    try {
+      await vaultApi.delete(id);
+      console.info('[VaultStore] deleteItem: 成功');
+      set((s) => ({ items: s.items.filter((item) => item.id !== id) }));
+    } catch (err) {
+      const msg = getErrorMessage(err);
+      console.error('[VaultStore] deleteItem: 失败 | error=%s', msg);
+      set({ lastError: `删除密码项失败: ${msg}` });
+      throw err;
+    }
   },
+
+  clearError: () => set({ lastError: null }),
 }));
