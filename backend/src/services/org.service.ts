@@ -1,6 +1,6 @@
 import { getDb } from '../config/database.js';
 import { organizations, orgMembers, vaults, vaultPermissions, users } from '../models/schema.js';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, sql, isNull } from 'drizzle-orm';
 import { generateId } from '../config/jwt.js';
 
 // ===== 类型定义 =====
@@ -53,7 +53,7 @@ export interface VaultPermissionInfo {
 export class OrgService {
   /** 创建组织 */
   async createOrg(userId: string, name: string, description?: string, icon?: string): Promise<OrgInfo> {
-    console.log('[OrgService] createOrg: userId=%s, name=%s', userId, name);
+    console.info('[OrgService] createOrg: userId=%s, name=%s', userId, name);
     const db = getDb();
     const id = generateId();
     const now = new Date().toISOString();
@@ -78,7 +78,7 @@ export class OrgService {
       joinedAt: now,
     }).run();
 
-    console.log('[OrgService] createOrg: 完成, orgId=%s', id);
+    console.info('[OrgService] createOrg: 完成, orgId=%s', id);
     return {
       id,
       name,
@@ -95,7 +95,7 @@ export class OrgService {
 
   /** 获取用户所属的组织列表 */
   async listMyOrgs(userId: string): Promise<OrgInfo[]> {
-    console.log('[OrgService] listMyOrgs: userId=%s', userId);
+    console.info('[OrgService] listMyOrgs: userId=%s', userId);
     const db = getDb();
 
     const memberRows = db.select({
@@ -103,15 +103,17 @@ export class OrgService {
       role: orgMembers.role,
     }).from(orgMembers).where(eq(orgMembers.userId, userId)).all();
 
+    console.info('[OrgService] listMyOrgs: 查询到 %d 个组织成员关系', memberRows.length);
+
     const result: OrgInfo[] = [];
     for (const member of memberRows) {
       const org = db.select().from(organizations).where(eq(organizations.id, member.orgId)).limit(1).get();
       if (!org) continue;
 
-      const memberCount = db.select({ count: orgMembers.id }).from(orgMembers)
-        .where(eq(orgMembers.orgId, org.id)).all().length;
-      const vaultCount = db.select({ count: vaults.id }).from(vaults)
-        .where(eq(vaults.orgId, org.id)).all().length;
+      const memberCountRow = db.select({ count: sql<number>`count(*)` }).from(orgMembers)
+        .where(eq(orgMembers.orgId, org.id)).get();
+      const vaultCountRow = db.select({ count: sql<number>`count(*)` }).from(vaults)
+        .where(eq(vaults.orgId, org.id)).get();
 
       result.push({
         id: org.id,
@@ -121,8 +123,8 @@ export class OrgService {
         createdBy: org.createdBy,
         createdAt: org.createdAt,
         updatedAt: org.updatedAt,
-        memberCount,
-        vaultCount,
+        memberCount: memberCountRow?.count ?? 0,
+        vaultCount: vaultCountRow?.count ?? 0,
         currentUserRole: member.role,
       });
     }
@@ -132,20 +134,21 @@ export class OrgService {
 
   /** 获取组织详情 */
   async getOrg(orgId: string, userId: string): Promise<OrgInfo> {
-    console.log('[OrgService] getOrg: orgId=%s, userId=%s', orgId, userId);
+    console.info('[OrgService] getOrg: orgId=%s, userId=%s', orgId, userId);
     const db = getDb();
 
     const org = db.select().from(organizations).where(eq(organizations.id, orgId)).limit(1).get();
     if (!org) throw new Error('ORG_NOT_FOUND');
+    console.info('[OrgService] getOrg: 组织存在, name=%s', org.name);
 
     const member = db.select({ role: orgMembers.role }).from(orgMembers)
       .where(and(eq(orgMembers.orgId, orgId), eq(orgMembers.userId, userId))).limit(1).get();
     if (!member) throw new Error('ORG_NOT_MEMBER');
 
-    const memberCount = db.select({ count: orgMembers.id }).from(orgMembers)
-      .where(eq(orgMembers.orgId, orgId)).all().length;
-    const vaultCount = db.select({ count: vaults.id }).from(vaults)
-      .where(eq(vaults.orgId, orgId)).all().length;
+    const memberCountRow = db.select({ count: sql<number>`count(*)` }).from(orgMembers)
+      .where(eq(orgMembers.orgId, orgId)).get();
+    const vaultCountRow = db.select({ count: sql<number>`count(*)` }).from(vaults)
+      .where(eq(vaults.orgId, orgId)).get();
 
     return {
       id: org.id,
@@ -155,21 +158,22 @@ export class OrgService {
       createdBy: org.createdBy,
       createdAt: org.createdAt,
       updatedAt: org.updatedAt,
-      memberCount,
-      vaultCount,
+      memberCount: memberCountRow?.count ?? 0,
+      vaultCount: vaultCountRow?.count ?? 0,
       currentUserRole: member.role,
     };
   }
 
   /** 更新组织信息 */
   async updateOrg(orgId: string, userId: string, data: { name?: string; description?: string; icon?: string }): Promise<void> {
-    console.log('[OrgService] updateOrg: orgId=%s, userId=%s', orgId, userId);
+    console.info('[OrgService] updateOrg: orgId=%s, userId=%s', orgId, userId);
     const db = getDb();
 
     // 验证权限：owner 或 admin 才能修改
     const member = db.select({ role: orgMembers.role }).from(orgMembers)
       .where(and(eq(orgMembers.orgId, orgId), eq(orgMembers.userId, userId))).limit(1).get();
     if (!member) throw new Error('ORG_NOT_MEMBER');
+    console.info('[OrgService] updateOrg: 用户角色=%s', member.role);
     if (member.role !== 'owner' && member.role !== 'admin') throw new Error('ORG_PERMISSION_DENIED');
 
     const updates: Record<string, unknown> = { updatedAt: new Date().toISOString() };
@@ -178,28 +182,29 @@ export class OrgService {
     if (data.icon !== undefined) updates.icon = data.icon;
 
     db.update(organizations).set(updates).where(eq(organizations.id, orgId)).run();
-    console.log('[OrgService] updateOrg: 完成');
+    console.info('[OrgService] updateOrg: 完成');
   }
 
   /** 删除组织 */
   async deleteOrg(orgId: string, userId: string): Promise<void> {
-    console.log('[OrgService] deleteOrg: orgId=%s, userId=%s', orgId, userId);
+    console.info('[OrgService] deleteOrg: orgId=%s, userId=%s', orgId, userId);
     const db = getDb();
 
     const member = db.select({ role: orgMembers.role }).from(orgMembers)
       .where(and(eq(orgMembers.orgId, orgId), eq(orgMembers.userId, userId))).limit(1).get();
     if (!member) throw new Error('ORG_NOT_MEMBER');
+    console.info('[OrgService] deleteOrg: 用户角色=%s', member.role);
     if (member.role !== 'owner') throw new Error('ORG_PERMISSION_DENIED');
 
     db.delete(organizations).where(eq(organizations.id, orgId)).run();
-    console.log('[OrgService] deleteOrg: 完成');
+    console.info('[OrgService] deleteOrg: 完成');
   }
 
   // ===== 成员管理 =====
 
   /** 获取组织成员列表 */
   async listMembers(orgId: string, userId: string): Promise<OrgMemberInfo[]> {
-    console.log('[OrgService] listMembers: orgId=%s', orgId);
+    console.info('[OrgService] listMembers: orgId=%s', orgId);
     const db = getDb();
 
     // 验证是否为成员
@@ -231,13 +236,14 @@ export class OrgService {
 
   /** 邀请成员加入组织 */
   async addMember(orgId: string, operatorUserId: string, targetUserId: string, role: 'owner' | 'admin' | 'member' | 'guest'): Promise<void> {
-    console.log('[OrgService] addMember: orgId=%s, operator=%s, target=%s, role=%s', orgId, operatorUserId, targetUserId, role);
+    console.info('[OrgService] addMember: orgId=%s, operator=%s, target=%s, role=%s', orgId, operatorUserId, targetUserId, role);
     const db = getDb();
 
     // 验证操作者权限
     const operator = db.select({ role: orgMembers.role }).from(orgMembers)
       .where(and(eq(orgMembers.orgId, orgId), eq(orgMembers.userId, operatorUserId))).limit(1).get();
     if (!operator) throw new Error('ORG_NOT_MEMBER');
+    console.info('[OrgService] addMember: 操作者角色=%s', operator.role);
     if (operator.role !== 'owner' && operator.role !== 'admin') throw new Error('ORG_PERMISSION_DENIED');
 
     // 不能邀请自己
@@ -261,12 +267,12 @@ export class OrgService {
       joinedAt: new Date().toISOString(),
     }).run();
 
-    console.log('[OrgService] addMember: 完成');
+    console.info('[OrgService] addMember: 完成');
   }
 
   /** 更新成员角色 */
   async updateMemberRole(orgId: string, operatorUserId: string, targetUserId: string, newRole: 'owner' | 'admin' | 'member' | 'guest'): Promise<void> {
-    console.log('[OrgService] updateMemberRole: orgId=%s, operator=%s, target=%s, newRole=%s', orgId, operatorUserId, targetUserId, newRole);
+    console.info('[OrgService] updateMemberRole: orgId=%s, operator=%s, target=%s, newRole=%s', orgId, operatorUserId, targetUserId, newRole);
     const db = getDb();
 
     const operator = db.select({ role: orgMembers.role }).from(orgMembers)
@@ -283,17 +289,18 @@ export class OrgService {
     db.update(orgMembers).set({ role: newRole })
       .where(and(eq(orgMembers.orgId, orgId), eq(orgMembers.userId, targetUserId))).run();
 
-    console.log('[OrgService] updateMemberRole: 完成');
+    console.info('[OrgService] updateMemberRole: 完成');
   }
 
   /** 移除成员 */
   async removeMember(orgId: string, operatorUserId: string, targetUserId: string): Promise<void> {
-    console.log('[OrgService] removeMember: orgId=%s, operator=%s, target=%s', orgId, operatorUserId, targetUserId);
+    console.info('[OrgService] removeMember: orgId=%s, operator=%s, target=%s', orgId, operatorUserId, targetUserId);
     const db = getDb();
 
     const operator = db.select({ role: orgMembers.role }).from(orgMembers)
       .where(and(eq(orgMembers.orgId, orgId), eq(orgMembers.userId, operatorUserId))).limit(1).get();
     if (!operator) throw new Error('ORG_NOT_MEMBER');
+    console.info('[OrgService] removeMember: 操作者角色=%s', operator.role);
     if (operator.role !== 'owner' && operator.role !== 'admin') throw new Error('ORG_PERMISSION_DENIED');
 
     // 不能移除 owner
@@ -304,24 +311,28 @@ export class OrgService {
 
     db.delete(orgMembers).where(and(eq(orgMembers.orgId, orgId), eq(orgMembers.userId, targetUserId))).run();
 
-    console.log('[OrgService] removeMember: 完成');
+    console.info('[OrgService] removeMember: 完成');
   }
 
   // ===== 密码库管理 =====
 
   /** 创建密码库 */
   async createVault(orgId: string | null, userId: string, name: string, description?: string, icon?: string): Promise<VaultInfo> {
-    console.log('[OrgService] createVault: orgId=%s, userId=%s, name=%s', orgId, userId, name);
+    console.info('[OrgService] createVault: orgId=%s, userId=%s, name=%s', orgId, userId, name);
     const db = getDb();
     const id = generateId();
     const now = new Date().toISOString();
 
     // 如果是组织密码库，验证权限
     if (orgId) {
+      console.info('[OrgService] createVault: 创建组织密码库, orgId=%s', orgId);
       const member = db.select({ role: orgMembers.role }).from(orgMembers)
         .where(and(eq(orgMembers.orgId, orgId), eq(orgMembers.userId, userId))).limit(1).get();
       if (!member) throw new Error('ORG_NOT_MEMBER');
+      console.info('[OrgService] createVault: 用户角色=%s', member.role);
       if (member.role !== 'owner' && member.role !== 'admin') throw new Error('ORG_PERMISSION_DENIED');
+    } else {
+      console.info('[OrgService] createVault: 创建个人密码库');
     }
 
     db.insert(vaults).values({
@@ -346,7 +357,7 @@ export class OrgService {
       createdAt: now,
     }).run();
 
-    console.log('[OrgService] createVault: 完成, vaultId=%s', id);
+    console.info('[OrgService] createVault: 完成, vaultId=%s', id);
     return {
       id,
       orgId: orgId ?? null,
@@ -362,19 +373,23 @@ export class OrgService {
 
   /** 获取用户可访问的密码库列表 */
   async listMyVaults(userId: string): Promise<VaultInfo[]> {
-    console.log('[OrgService] listMyVaults: userId=%s', userId);
+    console.info('[OrgService] listMyVaults: userId=%s', userId);
     const db = getDb();
 
-    // 通过权限表获取用户有权限的密码库
+    // 1. 通过权限表获取用户有权限的密码库
     const permRows = db.select({
       vaultId: vaultPermissions.vaultId,
       permission: vaultPermissions.permission,
     }).from(vaultPermissions).where(eq(vaultPermissions.userId, userId)).all();
 
+    const seenVaultIds = new Set<string>();
     const result: VaultInfo[] = [];
+
+    // 添加有明确权限的密码库
     for (const perm of permRows) {
       const vault = db.select().from(vaults).where(eq(vaults.id, perm.vaultId)).limit(1).get();
       if (!vault) continue;
+      seenVaultIds.add(vault.id);
 
       result.push({
         id: vault.id,
@@ -389,20 +404,44 @@ export class OrgService {
       });
     }
 
+    // 2. 补充查询用户自己创建的个人密码库（orgId=null）
+    // 个人密码库总是属于创建者，即使权限表中没有记录也应该可见
+    const personalVaults = db.select().from(vaults)
+      .where(and(eq(vaults.createdBy, userId), isNull(vaults.orgId))).all();
+
+    for (const vault of personalVaults) {
+      if (seenVaultIds.has(vault.id)) continue; // 避免重复
+
+      result.push({
+        id: vault.id,
+        orgId: vault.orgId,
+        name: vault.name,
+        description: vault.description,
+        icon: vault.icon,
+        createdBy: vault.createdBy,
+        createdAt: vault.createdAt,
+        updatedAt: vault.updatedAt,
+        currentUserPermission: 'manage', // 创建者对个人密码库拥有完整权限
+      });
+    }
+
+    console.info('[OrgService] listMyVaults: 返回 %d 个密码库', result.length);
     return result;
   }
 
   /** 获取组织下的密码库列表 */
   async listOrgVaults(orgId: string, userId: string): Promise<VaultInfo[]> {
-    console.log('[OrgService] listOrgVaults: orgId=%s, userId=%s', orgId, userId);
+    console.info('[OrgService] listOrgVaults: orgId=%s, userId=%s', orgId, userId);
     const db = getDb();
 
     // 验证是否为组织成员
     const member = db.select({ role: orgMembers.role }).from(orgMembers)
       .where(and(eq(orgMembers.orgId, orgId), eq(orgMembers.userId, userId))).limit(1).get();
     if (!member) throw new Error('ORG_NOT_MEMBER');
+    console.info('[OrgService] listOrgVaults: 用户角色=%s', member.role);
 
     const vaultRows = db.select().from(vaults).where(eq(vaults.orgId, orgId)).all();
+    console.info('[OrgService] listOrgVaults: 查询到 %d 个密码库', vaultRows.length);
 
     const result: VaultInfo[] = [];
     for (const vault of vaultRows) {
@@ -430,7 +469,7 @@ export class OrgService {
 
   /** 更新密码库信息 */
   async updateVault(vaultId: string, userId: string, data: { name?: string; description?: string; icon?: string }): Promise<void> {
-    console.log('[OrgService] updateVault: vaultId=%s, userId=%s', vaultId, userId);
+    console.info('[OrgService] updateVault: vaultId=%s, userId=%s', vaultId, userId);
     const db = getDb();
 
     // 验证权限
@@ -443,26 +482,26 @@ export class OrgService {
     if (data.icon !== undefined) updates.icon = data.icon;
 
     db.update(vaults).set(updates).where(eq(vaults.id, vaultId)).run();
-    console.log('[OrgService] updateVault: 完成');
+    console.info('[OrgService] updateVault: 完成');
   }
 
   /** 删除密码库 */
   async deleteVault(vaultId: string, userId: string): Promise<void> {
-    console.log('[OrgService] deleteVault: vaultId=%s, userId=%s', vaultId, userId);
+    console.info('[OrgService] deleteVault: vaultId=%s, userId=%s', vaultId, userId);
     const db = getDb();
 
     const perm = await this.getUserVaultPermission(vaultId, userId);
     if (perm !== 'manage') throw new Error('VAULT_PERMISSION_DENIED');
 
     db.delete(vaults).where(eq(vaults.id, vaultId)).run();
-    console.log('[OrgService] deleteVault: 完成');
+    console.info('[OrgService] deleteVault: 完成');
   }
 
   // ===== 密码库权限管理 =====
 
   /** 获取密码库权限列表 */
   async listVaultPermissions(vaultId: string, userId: string): Promise<VaultPermissionInfo[]> {
-    console.log('[OrgService] listVaultPermissions: vaultId=%s, userId=%s', vaultId, userId);
+    console.info('[OrgService] listVaultPermissions: vaultId=%s, userId=%s', vaultId, userId);
     const db = getDb();
 
     const perm = await this.getUserVaultPermission(vaultId, userId);
@@ -489,10 +528,11 @@ export class OrgService {
 
   /** 授予密码库权限 */
   async grantVaultPermission(vaultId: string, operatorUserId: string, targetUserId: string, permission: 'manage' | 'edit' | 'view' | 'deny'): Promise<void> {
-    console.log('[OrgService] grantVaultPermission: vaultId=%s, operator=%s, target=%s, perm=%s', vaultId, operatorUserId, targetUserId, permission);
+    console.info('[OrgService] grantVaultPermission: vaultId=%s, operator=%s, target=%s, perm=%s', vaultId, operatorUserId, targetUserId, permission);
     const db = getDb();
 
     const operatorPerm = await this.getUserVaultPermission(vaultId, operatorUserId);
+    console.info('[OrgService] grantVaultPermission: 操作者权限=%s', operatorPerm);
     if (operatorPerm !== 'manage') throw new Error('VAULT_PERMISSION_DENIED');
 
     // 检查目标用户是否存在
@@ -505,9 +545,11 @@ export class OrgService {
 
     if (existing) {
       // 更新权限
+      console.info('[OrgService] grantVaultPermission: 更新已有权限, permId=%s', existing.id);
       db.update(vaultPermissions).set({ permission })
         .where(eq(vaultPermissions.id, existing.id)).run();
     } else {
+      console.info('[OrgService] grantVaultPermission: 新增权限记录');
       const id = generateId();
       db.insert(vaultPermissions).values({
         id,
@@ -519,40 +561,50 @@ export class OrgService {
       }).run();
     }
 
-    console.log('[OrgService] grantVaultPermission: 完成');
+    console.info('[OrgService] grantVaultPermission: 完成');
   }
 
   /** 撤销密码库权限 */
   async revokeVaultPermission(vaultId: string, operatorUserId: string, targetUserId: string): Promise<void> {
-    console.log('[OrgService] revokeVaultPermission: vaultId=%s, operator=%s, target=%s', vaultId, operatorUserId, targetUserId);
+    console.info('[OrgService] revokeVaultPermission: vaultId=%s, operator=%s, target=%s', vaultId, operatorUserId, targetUserId);
     const db = getDb();
 
     const operatorPerm = await this.getUserVaultPermission(vaultId, operatorUserId);
+    console.info('[OrgService] revokeVaultPermission: 操作者权限=%s', operatorPerm);
     if (operatorPerm !== 'manage') throw new Error('VAULT_PERMISSION_DENIED');
 
     db.delete(vaultPermissions)
       .where(and(eq(vaultPermissions.vaultId, vaultId), eq(vaultPermissions.userId, targetUserId))).run();
 
-    console.log('[OrgService] revokeVaultPermission: 完成');
+    console.info('[OrgService] revokeVaultPermission: 完成');
   }
 
   /** 获取用户对密码库的权限 */
   private async getUserVaultPermission(vaultId: string, userId: string): Promise<string | null> {
+    console.info('[OrgService] getUserVaultPermission: vaultId=%s, userId=%s', vaultId, userId);
     const db = getDb();
 
     // 先检查直接权限
     const perm = db.select({ permission: vaultPermissions.permission }).from(vaultPermissions)
       .where(and(eq(vaultPermissions.vaultId, vaultId), eq(vaultPermissions.userId, userId))).limit(1).get();
-    if (perm) return perm.permission;
+    if (perm) {
+      console.info('[OrgService] getUserVaultPermission: 找到直接权限=%s', perm.permission);
+      return perm.permission;
+    }
 
     // 如果密码库属于组织，检查组织角色
     const vault = db.select({ orgId: vaults.orgId }).from(vaults).where(eq(vaults.id, vaultId)).limit(1).get();
     if (vault?.orgId) {
+      console.info('[OrgService] getUserVaultPermission: 检查组织角色, orgId=%s', vault.orgId);
       const orgMember = db.select({ role: orgMembers.role }).from(orgMembers)
         .where(and(eq(orgMembers.orgId, vault.orgId), eq(orgMembers.userId, userId))).limit(1).get();
-      if (orgMember?.role === 'owner' || orgMember?.role === 'admin') return 'manage';
+      if (orgMember?.role === 'owner' || orgMember?.role === 'admin') {
+        console.info('[OrgService] getUserVaultPermission: 通过组织角色获得manage权限, role=%s', orgMember.role);
+        return 'manage';
+      }
     }
 
+    console.info('[OrgService] getUserVaultPermission: 无权限');
     return null;
   }
 }
