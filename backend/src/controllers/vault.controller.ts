@@ -282,7 +282,7 @@ export async function importItems(req: AuthRequest, res: Response): Promise<void
 
     console.log(`[Import] 用户 ${req.userId} 开始导入数据`);
     const result = await vaultService.importAll(req.userId!, masterPassword, data);
-    console.log(`[Import] 导入完成: ${result.foldersImported} 文件夹, ${result.itemsImported} 密码项`);
+    console.log(`[Import] 导入完成: ${result.foldersImported} 文件夹, ${result.itemsImported} 新增, ${result.itemsUpdated} 更新, ${result.itemsSkipped} 跳过`);
 
     await auditService.log(req.userId!, 'IMPORT', {
       resourceType: 'vault',

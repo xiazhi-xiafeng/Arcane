@@ -16,6 +16,7 @@ import {
 } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import { vaultApi, exportApi } from '../services/api';
+import * as XLSX from 'xlsx';
 import { useAuthStore } from '../stores/authStore';
 import { useVaultStore } from '../stores/vaultStore';
 import { FolderSidebar } from '../components/vault/FolderSidebar';
@@ -46,8 +47,6 @@ export function VaultPage() {
   // masterPassword 仅从 authStore 内存中获取（不持久化，刷新后需重新输入）
   const { logout: authLogout, masterPassword, setMasterPassword } = useAuthStore();
   const unlocked = !!masterPassword;
-  // unlocked 为 true 时 masterPassword 一定不为 null
-  const mp = masterPassword!;
   const [unlockInput, setUnlockInput] = useState('');
   const [selectedItem, setSelectedItem] = useState<VaultItemRow | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -82,9 +81,9 @@ export function VaultPage() {
       const params: Record<string, string> = { limit: '200' };
       if (selectedFolderId) params.folderId = selectedFolderId;
       if (selectedTag) params.tag = selectedTag;
-      if (mp) params.masterPassword = mp;
+      if (masterPassword) params.masterPassword = masterPassword;
 
-      console.info('[VaultPage] refreshItems() | folderId=%s | tag=%s | decrypt=%s', selectedFolderId ?? '-', selectedTag ?? '-', !!mp);
+      console.info('[VaultPage] refreshItems() | folderId=%s | tag=%s | decrypt=%s', selectedFolderId ?? '-', selectedTag ?? '-', !!masterPassword);
       const { data } = await vaultApi.list(params);
       const items = (data as { success: boolean; data: { items: VaultItemRow[] } }).data?.items ?? [];
       setItems(items);
@@ -92,7 +91,7 @@ export function VaultPage() {
     } catch {
       // silent
     }
-  }, [selectedFolderId, selectedTag, mp]);
+  }, [selectedFolderId, selectedTag, masterPassword]);
 
   const refreshExpiring = useCallback(async () => {
     try {
@@ -213,7 +212,7 @@ export function VaultPage() {
   const handleViewItem = async (item: VaultItemRow) => {
     console.info('[VaultPage] handleViewItem() | itemId=%s', item.id);
     try {
-      const { data } = await vaultApi.get(item.id, mp);
+      const { data } = await vaultApi.get(item.id, masterPassword!);
       const detail = (data as { success: boolean; data: VaultItemRow }).data;
       setSelectedItem(detail);
       setDialogOpen(true);
@@ -254,7 +253,7 @@ export function VaultPage() {
       if (editingItem) {
         // 编辑模式：调用 update API
         await vaultApi.update(editingItem.id, {
-          masterPassword: mp,
+          masterPassword: masterPassword!,
           title: editForm.title,
           username: editForm.username || undefined,
           password: editForm.password,
@@ -267,7 +266,7 @@ export function VaultPage() {
       } else {
         // 创建模式：调用 create API
         await vaultApi.create({
-          masterPassword: mp,
+          masterPassword: masterPassword!,
           title: editForm.title,
           username: editForm.username || undefined,
           password: editForm.password,
@@ -312,7 +311,7 @@ export function VaultPage() {
     setAnchorEl(null);
     try {
       console.log('[VaultPage] 开始导出数据');
-      const { data } = await exportApi.export(mp);
+      const { data } = await exportApi.export(masterPassword!);
       const exportData = (data as { success: boolean; data: object }).data;
 
       const blob = new Blob([JSON.stringify(exportData, null, 2)], {
@@ -338,21 +337,87 @@ export function VaultPage() {
     fileInputRef.current?.click();
   };
 
+  /** 下载 Excel 导入模板 */
+  const handleDownloadTemplate = () => {
+    setAnchorEl(null);
+    const headers = ['标题', '用户名', '密码', '网址', '备注', '标签(逗号分隔)', '文件夹'];
+    const example = ['GitHub', 'user@example.com', 'MyP@ssw0rd', 'https://github.com', '工作账号', '工作,开发', '开发工具'];
+    const ws = XLSX.utils.aoa_to_sheet([headers, example]);
+    // 设置列宽
+    ws['!cols'] = [
+      { wch: 20 }, { wch: 25 }, { wch: 20 }, { wch: 30 }, { wch: 20 }, { wch: 18 }, { wch: 15 },
+    ];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, '密码项');
+    XLSX.writeFile(wb, 'arcane-import-template.xlsx');
+    setToast({ open: true, message: '模板已下载，请按格式填写后导入' });
+  };
+
+  /** 解析 Excel 文件为导入数据 */
+  const parseExcelFile = (text: ArrayBuffer): { folders: Set<string>; items: Array<{ title: string; username?: string; password: string; url?: string; notes?: string; tags?: string[]; folderName?: string | null }> } => {
+    const wb = XLSX.read(text, { type: 'array' });
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    const rows = XLSX.utils.sheet_to_json<Record<string, string>>(ws);
+
+    const folderSet = new Set<string>();
+    const items: Array<{ title: string; username?: string; password: string; url?: string; notes?: string; tags?: string[]; folderName?: string | null }> = [];
+
+    for (const row of rows) {
+      const title = row['标题']?.trim();
+      const password = row['密码']?.trim();
+      if (!title || !password) continue;
+
+      const folderName = row['文件夹']?.trim() || null;
+      if (folderName) folderSet.add(folderName);
+
+      items.push({
+        title,
+        username: row['用户名']?.trim() || undefined,
+        password,
+        url: row['网址']?.trim() || undefined,
+        notes: row['备注']?.trim() || undefined,
+        tags: row['标签(逗号分隔)']?.split(/[,，]/).map((t) => t.trim()).filter(Boolean) || undefined,
+        folderName,
+      });
+    }
+
+    return { folders: folderSet, items };
+  };
+
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     try {
       console.log('[VaultPage] 开始导入数据, 文件=%s 大小=%d', file.name, file.size);
-      const text = await file.text();
-      const importData = JSON.parse(text);
+      let importData: object;
 
-      const { data } = await exportApi.import(mp, importData);
-      const result = (data as { success: boolean; data: { foldersImported: number; itemsImported: number } }).data;
+      if (file.name.endsWith('.xlsx') || file.name.endsWith('.xls')) {
+        // Excel 格式导入
+        const buffer = await file.arrayBuffer();
+        const parsed = parseExcelFile(buffer);
+        importData = {
+          version: 1,
+          folders: Array.from(parsed.folders).map((name) => ({ name })),
+          items: parsed.items,
+        };
+      } else {
+        // JSON 格式导入
+        const text = await file.text();
+        importData = JSON.parse(text);
+      }
 
-      console.log('[VaultPage] 导入完成: %d 文件夹, %d 密码项',
-        result.foldersImported, result.itemsImported);
-      setToast({ open: true, message: `已导入 ${result.foldersImported} 个文件夹, ${result.itemsImported} 个密码项` });
+      const { data } = await exportApi.import(masterPassword!, importData);
+      const result = (data as { success: boolean; data: { foldersImported: number; itemsImported: number; itemsUpdated: number; itemsSkipped: number } }).data;
+
+      console.log('[VaultPage] 导入完成: %d 文件夹, %d 新增, %d 更新, %d 跳过',
+        result.foldersImported, result.itemsImported, result.itemsUpdated, result.itemsSkipped);
+      const parts: string[] = [];
+      if (result.foldersImported > 0) parts.push(`${result.foldersImported} 个文件夹`);
+      if (result.itemsImported > 0) parts.push(`${result.itemsImported} 个新增密码`);
+      if (result.itemsUpdated > 0) parts.push(`${result.itemsUpdated} 个已更新`);
+      if (result.itemsSkipped > 0) parts.push(`${result.itemsSkipped} 个跳过`);
+      setToast({ open: true, message: parts.length > 0 ? `导入完成：${parts.join('，')}` : '没有需要导入的数据' });
 
       await Promise.all([refreshAll(), refreshItems()]);
     } catch (err) {
@@ -503,6 +568,9 @@ export function VaultPage() {
             </MenuItem>
             <MenuItem onClick={handleImportClick}>
               <FileUpload sx={{ mr: 1 }} /> 导入数据
+            </MenuItem>
+            <MenuItem onClick={handleDownloadTemplate}>
+              <FileDownload sx={{ mr: 1 }} /> 下载导入模板
             </MenuItem>
             <Divider />
             <MenuItem onClick={() => { setAnchorEl(null); handleLogout(); }}>
@@ -842,7 +910,7 @@ export function VaultPage() {
       <input
         ref={fileInputRef}
         type="file"
-        accept=".json"
+        accept=".json,.xlsx,.xls"
         hidden
         onChange={handleImportFile}
       />

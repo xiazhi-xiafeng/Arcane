@@ -560,7 +560,7 @@ export class VaultService {
       folderIdToName.set(f.id, f.name);
     }
 
-    // 解密所有密码项
+    // 解密所有密码项，然后用导出密钥重新加密
     const items = [];
     for (const row of itemRows) {
       try {
@@ -607,8 +607,30 @@ export class VaultService {
       }
     }
 
+    // 用导出密钥重新加密敏感字段
+    const encItems = [];
+    for (const item of items) {
+      const encTitle = await encryptPipeline(item.title, masterPassword);
+      const encPassword = await encryptPipeline(item.password, masterPassword);
+      const encUsername = item.username ? await encryptPipeline(item.username, masterPassword) : null;
+      const encUrl = item.url ? await encryptPipeline(item.url, masterPassword) : null;
+      const encNotes = item.notes ? await encryptPipeline(item.notes, masterPassword) : null;
+
+      encItems.push({
+        title: JSON.stringify(encTitle),
+        username: encUsername ? JSON.stringify(encUsername) : null,
+        password: JSON.stringify(encPassword),
+        url: encUrl ? JSON.stringify(encUrl) : null,
+        notes: encNotes ? JSON.stringify(encNotes) : null,
+        tags: item.tags,
+        folderName: item.folderName,
+        createdAt: item.createdAt,
+      });
+    }
+
     return {
-      version: 1,
+      version: 2,
+      encrypted: true,
       exportedAt: new Date().toISOString(),
       folders: folderRows.map((f) => ({
         name: f.name,
@@ -616,28 +638,58 @@ export class VaultService {
         color: f.color,
         sortOrder: f.sortOrder,
       })),
-      items,
+      items: encItems,
     };
   }
 
-  /** 导入数据（重新加密后存入） */
+  /** 导入数据（重新加密后存入，已存在的项按 title+username 去重更新） */
   async importAll(
     userId: string,
     masterPassword: string,
-    data: { folders?: Array<{ name: string; icon?: string; color?: string; sortOrder?: number }>; items?: Array<{ title: string; username?: string; password: string; url?: string; notes?: string; tags?: string[]; folderName?: string | null }> },
-  ): Promise<{ foldersImported: number; itemsImported: number }> {
-    console.info('[Vault-Service] importAll() 开始 | userId=%s | folders=%d | items=%d',
-      userId, data.folders?.length ?? 0, data.items?.length ?? 0);
+    data: {
+      version?: number;
+      encrypted?: boolean;
+      folders?: Array<{ name: string; icon?: string; color?: string; sortOrder?: number }>;
+      items?: Array<{
+        title: string;
+        username?: string;
+        password: string;
+        url?: string;
+        notes?: string;
+        tags?: string[];
+        folderName?: string | null;
+      }>;
+    },
+  ): Promise<{ foldersImported: number; itemsImported: number; itemsUpdated: number; itemsSkipped: number }> {
+    console.info('[Vault-Service] importAll() 开始 | userId=%s | folders=%d | items=%d | version=%s',
+      userId, data.folders?.length ?? 0, data.items?.length ?? 0, data.version ?? 1);
     const db = getDb();
     const now = new Date().toISOString();
+    const isEncrypted = data.encrypted === true && (data.version ?? 1) >= 2;
 
-    // 文件夹名称 → 新 ID 映射
+    // 获取已有文件夹，用于去重
+    const existingFolders = await db
+      .select()
+      .from(folders)
+      .where(eq(folders.userId, userId))
+      .all();
+    const existingFolderNames = new Set(existingFolders.map((f) => f.name));
+
+    // 文件夹名称 → ID 映射（含已有 + 新建）
     const folderNameToId = new Map<string, string>();
+    for (const f of existingFolders) {
+      folderNameToId.set(f.name, f.id);
+    }
     let foldersImported = 0;
 
     if (data.folders) {
       for (const folder of data.folders) {
         if (!folder.name) continue;
+        // 跳过已存在的文件夹
+        if (existingFolderNames.has(folder.name)) {
+          console.info('[Import] 文件夹已存在，跳过: %s', folder.name);
+          continue;
+        }
         const id = generateId();
         await db.insert(folders).values({
           id,
@@ -650,63 +702,173 @@ export class VaultService {
           updatedAt: now,
         });
         folderNameToId.set(folder.name, id);
+        existingFolderNames.add(folder.name);
         foldersImported++;
       }
     }
 
+    // 获取已有密码项，用于去重（按 title+username 匹配）
+    const existingItems = await db
+      .select({ id: vaultItems.id, title: vaultItems.title, username: vaultItems.username })
+      .from(vaultItems)
+      .where(and(eq(vaultItems.userId, userId), isNull(vaultItems.deletedAt)))
+      .all();
+
+    // 构建去重 key 集合：需要解密已有项的 title 和 username 来比较
+    const existingItemKeys = new Map<string, string>(); // key "title::username" → itemId
+    for (const row of existingItems) {
+      try {
+        const titlePacket = this.unpackEncrypted(row.title);
+        const decTitle = await decryptPipeline(titlePacket, masterPassword, titlePacket.shamirShards.slice(0, 3));
+        let decUsername = '';
+        if (row.username) {
+          const uPacket = this.unpackEncrypted(row.username);
+          decUsername = await decryptPipeline(uPacket, masterPassword, uPacket.shamirShards.slice(0, 3));
+        }
+        const key = `${decTitle}::${decUsername}`;
+        existingItemKeys.set(key, row.id);
+      } catch {
+        // 解密失败，跳过
+      }
+    }
+
     let itemsImported = 0;
+    let itemsUpdated = 0;
+    let itemsSkipped = 0;
 
     if (data.items) {
       for (const item of data.items) {
         if (!item.title || !item.password) continue;
 
         try {
-          // 重新加密
-          const encTitle = await encryptPipeline(item.title, masterPassword);
-          const encPassword = await encryptPipeline(item.password, masterPassword);
+          // 解密导入项的字段（v2 格式需要先解密）
+          let decTitle: string;
+          let decUsername: string | undefined;
+          let decPassword: string;
+          let decUrl: string | undefined;
+          let decNotes: string | undefined;
 
-          const id = generateId();
+          if (isEncrypted) {
+            // v2 加密格式：字段是 JSON 序列化的 EncryptedPacket
+            const titlePacket = this.unpackEncrypted(item.title);
+            decTitle = await decryptPipeline(titlePacket, masterPassword, titlePacket.shamirShards.slice(0, 3));
 
-          // 重建文件夹关联：通过名称匹配到新 ID
+            const passPacket = this.unpackEncrypted(item.password);
+            decPassword = await decryptPipeline(passPacket, masterPassword, passPacket.shamirShards.slice(0, 3));
+
+            if (item.username) {
+              const packet = this.unpackEncrypted(item.username);
+              decUsername = await decryptPipeline(packet, masterPassword, packet.shamirShards.slice(0, 3));
+            }
+            if (item.url) {
+              const packet = this.unpackEncrypted(item.url);
+              decUrl = await decryptPipeline(packet, masterPassword, packet.shamirShards.slice(0, 3));
+            }
+            if (item.notes) {
+              const packet = this.unpackEncrypted(item.notes);
+              decNotes = await decryptPipeline(packet, masterPassword, packet.shamirShards.slice(0, 3));
+            }
+          } else {
+            // v1 明文格式
+            decTitle = item.title;
+            decPassword = item.password;
+            decUsername = item.username;
+            decUrl = item.url;
+            decNotes = item.notes;
+          }
+
+          const dedupeKey = `${decTitle}::${decUsername ?? ''}`;
+
+          // 重建文件夹关联：通过名称匹配到 ID
           const newFolderId = item.folderName
             ? (folderNameToId.get(item.folderName) ?? null)
             : null;
 
-          await db.insert(vaultItems).values({
-            id,
-            userId,
-            folderId: newFolderId,
-            title: JSON.stringify(encTitle),
-            username: item.username
-              ? JSON.stringify(await encryptPipeline(item.username, masterPassword))
-              : null,
-            password: JSON.stringify(encPassword),
-            url: item.url
-              ? JSON.stringify(await encryptPipeline(item.url, masterPassword))
-              : null,
-            notes: item.notes
-              ? JSON.stringify(await encryptPipeline(item.notes, masterPassword))
-              : null,
-            tags: item.tags ? JSON.stringify(item.tags) : null,
-            encryptionVersion: 1,
-            salt: encTitle.salt,
-            aesIv: encTitle.aesIv,
-            aesAuthTag: encTitle.aesAuthTag,
-            serpentIv: encTitle.serpentIv,
-            hmacSignature: encTitle.hmacSignature,
-            createdAt: now,
-            updatedAt: now,
-            deletedAt: null,
-          });
+          if (existingItemKeys.has(dedupeKey)) {
+            // 已存在：更新
+            const existingId = existingItemKeys.get(dedupeKey)!;
+            const encTitle = await encryptPipeline(decTitle, masterPassword);
+            const encPassword = await encryptPipeline(decPassword, masterPassword);
 
-          itemsImported++;
+            const updates: Record<string, unknown> = {
+              updatedAt: now,
+              title: JSON.stringify(encTitle),
+              password: JSON.stringify(encPassword),
+              salt: encTitle.salt,
+              aesIv: encTitle.aesIv,
+              aesAuthTag: encTitle.aesAuthTag,
+              serpentIv: encTitle.serpentIv,
+              hmacSignature: encTitle.hmacSignature,
+              folderId: newFolderId,
+            };
+
+            if (decUsername !== undefined) {
+              updates.username = decUsername
+                ? JSON.stringify(await encryptPipeline(decUsername, masterPassword))
+                : null;
+            }
+            if (decUrl !== undefined) {
+              updates.url = decUrl
+                ? JSON.stringify(await encryptPipeline(decUrl, masterPassword))
+                : null;
+            }
+            if (decNotes !== undefined) {
+              updates.notes = decNotes
+                ? JSON.stringify(await encryptPipeline(decNotes, masterPassword))
+                : null;
+            }
+            if (item.tags !== undefined) {
+              updates.tags = JSON.stringify(item.tags);
+            }
+
+            await db.update(vaultItems).set(updates).where(eq(vaultItems.id, existingId));
+            itemsUpdated++;
+            console.info('[Import] 更新已有项: %s (id=%s)', decTitle, existingId);
+          } else {
+            // 不存在：创建新项
+            const encTitle = await encryptPipeline(decTitle, masterPassword);
+            const encPassword = await encryptPipeline(decPassword, masterPassword);
+
+            const id = generateId();
+
+            await db.insert(vaultItems).values({
+              id,
+              userId,
+              folderId: newFolderId,
+              title: JSON.stringify(encTitle),
+              username: decUsername
+                ? JSON.stringify(await encryptPipeline(decUsername, masterPassword))
+                : null,
+              password: JSON.stringify(encPassword),
+              url: decUrl
+                ? JSON.stringify(await encryptPipeline(decUrl, masterPassword))
+                : null,
+              notes: decNotes
+                ? JSON.stringify(await encryptPipeline(decNotes, masterPassword))
+                : null,
+              tags: item.tags ? JSON.stringify(item.tags) : null,
+              encryptionVersion: 1,
+              salt: encTitle.salt,
+              aesIv: encTitle.aesIv,
+              aesAuthTag: encTitle.aesAuthTag,
+              serpentIv: encTitle.serpentIv,
+              hmacSignature: encTitle.hmacSignature,
+              createdAt: now,
+              updatedAt: now,
+              deletedAt: null,
+            });
+
+            existingItemKeys.set(dedupeKey, id);
+            itemsImported++;
+          }
         } catch (err) {
           console.warn(`[Import] 跳过导入失败的项: "${item.title}"`, err);
+          itemsSkipped++;
         }
       }
     }
 
-    return { foldersImported, itemsImported };
+    return { foldersImported, itemsImported, itemsUpdated, itemsSkipped };
   }
 
   /** 将 EncryptedPacket 序列化为 JSON 字符串存储 */
