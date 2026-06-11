@@ -23,7 +23,6 @@ import { TagChips } from '../components/vault/TagChips';
 import { TagInput } from '../components/vault/TagInput';
 import { PasswordGenerator } from '../components/vault/PasswordGenerator';
 import { PasswordStrengthIndicator } from '../components/vault/PasswordStrengthIndicator';
-import { getPasswordStrength } from '../utils/passwordStrength';
 import { SettingsDialog } from '../components/settings/SettingsDialog';
 import { useSettingsStore } from '../stores/settingsStore';
 
@@ -38,19 +37,22 @@ interface VaultItemRow {
   folderId: string | null;
   expiresAt?: string | null;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export function VaultPage() {
   const [items, setItems] = useState<VaultItemRow[]>([]);
   const [loading, setLoading] = useState(true);
-  // masterPassword 从 authStore 内存中获取（不持久化）
-  const { logout: authLogout, masterPassword: storedMasterPassword, setMasterPassword } = useAuthStore();
-  const [localMasterPassword, setLocalMasterPassword] = useState('');
-  const unlocked = !!storedMasterPassword;
-  const masterPassword = storedMasterPassword || localMasterPassword;
+  // masterPassword 仅从 authStore 内存中获取（不持久化，刷新后需重新输入）
+  const { logout: authLogout, masterPassword, setMasterPassword } = useAuthStore();
+  const unlocked = !!masterPassword;
+  // unlocked 为 true 时 masterPassword 一定不为 null
+  const mp = masterPassword!;
+  const [unlockInput, setUnlockInput] = useState('');
   const [selectedItem, setSelectedItem] = useState<VaultItemRow | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState<VaultItemRow | null>(null);
   const [editForm, setEditForm] = useState({
     title: '', username: '', password: '', url: '', notes: '',
     tags: [] as string[], folderId: null as string | null, expiresAt: '' as string,
@@ -60,8 +62,9 @@ export function VaultPage() {
   const [genAnchorEl, setGenAnchorEl] = useState<null | HTMLElement>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [expiringItems, setExpiringItems] = useState<Array<{ id: string; expiresAt: string; daysLeft: number }>>([]);
-  // 跟踪哪些密码项的密码是可见的
+  // 跟踪哪些密码项的密码是可见的，以及对应的自动隐藏定时器
   const [revealedItems, setRevealedItems] = useState<Set<string>>(new Set());
+  const revealTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const clipboardTimeout = useSettingsStore((s) => s.clipboardTimeout);
   const navigate = useNavigate();
 
@@ -79,9 +82,9 @@ export function VaultPage() {
       const params: Record<string, string> = { limit: '200' };
       if (selectedFolderId) params.folderId = selectedFolderId;
       if (selectedTag) params.tag = selectedTag;
-      if (masterPassword) params.masterPassword = masterPassword;
+      if (mp) params.masterPassword = mp;
 
-      console.info('[VaultPage] refreshItems() | folderId=%s | tag=%s | decrypt=%s', selectedFolderId ?? '-', selectedTag ?? '-', !!masterPassword);
+      console.info('[VaultPage] refreshItems() | folderId=%s | tag=%s | decrypt=%s', selectedFolderId ?? '-', selectedTag ?? '-', !!mp);
       const { data } = await vaultApi.list(params);
       const items = (data as { success: boolean; data: { items: VaultItemRow[] } }).data?.items ?? [];
       setItems(items);
@@ -89,7 +92,7 @@ export function VaultPage() {
     } catch {
       // silent
     }
-  }, [selectedFolderId, selectedTag, masterPassword]);
+  }, [selectedFolderId, selectedTag, mp]);
 
   const refreshExpiring = useCallback(async () => {
     try {
@@ -131,49 +134,83 @@ export function VaultPage() {
 
   const handleCopy = (text: string, label: string, itemId?: string) => {
     const timeoutMs = clipboardTimeout * 1000;
-    console.log('[Clipboard] 复制 "%s", %d秒后清除', label, clipboardTimeout);
+    const isPassword = label === '密码';
     navigator.clipboard.writeText(text).then(() => {
-      console.log('[Clipboard] 剪贴板写入成功, 开始%d秒倒计时', clipboardTimeout);
-      setToast({ open: true, message: `${label} 已复制` });
+      setToast({
+        open: true,
+        message: isPassword
+          ? `${label} 已复制，${clipboardTimeout}秒后自动清除剪贴板并隐藏`
+          : `${label} 已复制`,
+      });
       // 复制密码后临时显示，超时后重新隐藏
-      if (itemId && label === '密码') {
-        setRevealedItems((prev) => new Set(prev).add(itemId));
-        setTimeout(() => {
-          setRevealedItems((prev) => {
-            const next = new Set(prev);
-            next.delete(itemId);
-            return next;
-          });
-        }, timeoutMs);
+      if (itemId && isPassword) {
+        scheduleHideReveal(itemId);
       }
+      // 定时清除剪贴板：先写入空字符串，再尝试用 ClipboardItem 覆盖
       setTimeout(() => {
-        navigator.clipboard.writeText('').then(() => {
-          console.log('[Clipboard] 剪贴板已清除 (%d秒到期)', clipboardTimeout);
-        }).catch(() => {
-          console.warn('[Clipboard] 剪贴板清除失败（可能已手动清除）');
-        });
+        navigator.clipboard.writeText('').catch(() => {});
+        // 额外尝试用 ClipboardItem 彻底清除（部分浏览器支持）
+        if (navigator.clipboard.write) {
+          try {
+            const emptyBlob = new Blob([''], { type: 'text/plain' });
+            navigator.clipboard.write([new ClipboardItem({ 'text/plain': emptyBlob })]).catch(() => {});
+          } catch { /* ClipboardItem 不可用 */ }
+        }
+        if (isPassword) {
+          setToast({ open: true, message: '密码已隐藏，剪贴板已清除' });
+        }
       }, timeoutMs);
     }).catch((err) => {
       console.error('[Clipboard] 剪贴板写入失败:', err);
     });
   };
 
-  const toggleReveal = (itemId: string) => {
-    setRevealedItems((prev) => {
-      const next = new Set(prev);
-      if (next.has(itemId)) {
+  /** 安排密码在超时后自动隐藏，并显示提示 */
+  const scheduleHideReveal = (itemId: string) => {
+    const timeoutMs = clipboardTimeout * 1000;
+    // 清除已有的定时器
+    const existing = revealTimers.current.get(itemId);
+    if (existing) clearTimeout(existing);
+    // 先设为可见
+    setRevealedItems((prev) => new Set(prev).add(itemId));
+    // 设置自动隐藏定时器
+    const timer = setTimeout(() => {
+      setRevealedItems((prev) => {
+        const next = new Set(prev);
         next.delete(itemId);
-      } else {
-        next.add(itemId);
+        return next;
+      });
+      revealTimers.current.delete(itemId);
+      setToast({ open: true, message: `密码已自动隐藏（${clipboardTimeout}秒超时）` });
+    }, timeoutMs);
+    revealTimers.current.set(itemId, timer);
+  };
+
+  const toggleReveal = (itemId: string) => {
+    const isCurrentlyRevealed = revealedItems.has(itemId);
+    if (isCurrentlyRevealed) {
+      // 手动隐藏
+      setRevealedItems((prev) => {
+        const next = new Set(prev);
+        next.delete(itemId);
+        return next;
+      });
+      const existing = revealTimers.current.get(itemId);
+      if (existing) {
+        clearTimeout(existing);
+        revealTimers.current.delete(itemId);
       }
-      return next;
-    });
+    } else {
+      // 显示密码，并安排自动隐藏
+      scheduleHideReveal(itemId);
+      setToast({ open: true, message: `密码已显示，${clipboardTimeout}秒后自动隐藏` });
+    }
   };
 
   const handleViewItem = async (item: VaultItemRow) => {
     console.info('[VaultPage] handleViewItem() | itemId=%s', item.id);
     try {
-      const { data } = await vaultApi.get(item.id, masterPassword);
+      const { data } = await vaultApi.get(item.id, mp);
       const detail = (data as { success: boolean; data: VaultItemRow }).data;
       setSelectedItem(detail);
       setDialogOpen(true);
@@ -185,6 +222,7 @@ export function VaultPage() {
   };
 
   const handleCreate = () => {
+    setEditingItem(null);
     setEditForm({
       title: '', username: '', password: '', url: '', notes: '',
       tags: [], folderId: selectedFolderId ?? null, expiresAt: '',
@@ -192,36 +230,58 @@ export function VaultPage() {
     setEditDialogOpen(true);
   };
 
+  const handleEdit = (item: VaultItemRow) => {
+    setEditingItem(item);
+    setEditForm({
+      title: item.title,
+      username: item.username || '',
+      password: item.password,
+      url: item.url || '',
+      notes: item.notes || '',
+      tags: item.tags || [],
+      folderId: item.folderId,
+      expiresAt: item.expiresAt || '',
+    });
+    setDialogOpen(false);
+    setEditDialogOpen(true);
+  };
+
   const handleEditSave = async () => {
     try {
-      const strength = getPasswordStrength(editForm.password);
-      console.log(
-        '[VaultPage] 保存密码项: title=%s, 密码长度=%d, 强度=%d(%s), folderId=%s, tags=%s',
-        editForm.title,
-        editForm.password.length,
-        strength.score,
-        strength.label,
-        editForm.folderId ?? '未分类',
-        editForm.tags.join(','),
-      );
-      await vaultApi.create({
-        masterPassword,
-        title: editForm.title,
-        username: editForm.username || undefined,
-        password: editForm.password,
-        url: editForm.url || undefined,
-        notes: editForm.notes || undefined,
-        tags: editForm.tags.length > 0 ? editForm.tags : undefined,
-        folderId: editForm.folderId,
-        expiresAt: editForm.expiresAt || null,
-      });
-      console.info('[VaultPage] 创建密码项成功 | title=%s', editForm.title);
+      if (editingItem) {
+        // 编辑模式：调用 update API
+        await vaultApi.update(editingItem.id, {
+          masterPassword: mp,
+          title: editForm.title,
+          username: editForm.username || undefined,
+          password: editForm.password,
+          url: editForm.url || undefined,
+          notes: editForm.notes || undefined,
+          tags: editForm.tags.length > 0 ? editForm.tags : undefined,
+          folderId: editForm.folderId,
+        });
+        setToast({ open: true, message: '密码项已更新' });
+      } else {
+        // 创建模式：调用 create API
+        await vaultApi.create({
+          masterPassword: mp,
+          title: editForm.title,
+          username: editForm.username || undefined,
+          password: editForm.password,
+          url: editForm.url || undefined,
+          notes: editForm.notes || undefined,
+          tags: editForm.tags.length > 0 ? editForm.tags : undefined,
+          folderId: editForm.folderId,
+          expiresAt: editForm.expiresAt || null,
+        });
+        setToast({ open: true, message: '密码项已添加' });
+      }
       setEditDialogOpen(false);
-      setToast({ open: true, message: '密码项已添加' });
+      setEditingItem(null);
       await Promise.all([refreshAll(), refreshItems()]);
     } catch (err) {
-      console.error('[VaultPage] 创建密码项失败 | error=%s', err);
-      setToast({ open: true, message: '添加失败' });
+      console.error('[VaultPage] 保存失败 | error=%s', err);
+      setToast({ open: true, message: editingItem ? '更新失败' : '添加失败' });
     }
   };
 
@@ -249,7 +309,7 @@ export function VaultPage() {
     setAnchorEl(null);
     try {
       console.log('[VaultPage] 开始导出数据');
-      const { data } = await exportApi.export(masterPassword);
+      const { data } = await exportApi.export(mp);
       const exportData = (data as { success: boolean; data: object }).data;
 
       const blob = new Blob([JSON.stringify(exportData, null, 2)], {
@@ -284,7 +344,7 @@ export function VaultPage() {
       const text = await file.text();
       const importData = JSON.parse(text);
 
-      const { data } = await exportApi.import(masterPassword, importData);
+      const { data } = await exportApi.import(mp, importData);
       const result = (data as { success: boolean; data: { foldersImported: number; itemsImported: number } }).data;
 
       console.log('[VaultPage] 导入完成: %d 文件夹, %d 密码项',
@@ -321,22 +381,22 @@ export function VaultPage() {
               fullWidth
               label="主密码"
               type="password"
-              value={localMasterPassword}
-              onChange={(e) => setLocalMasterPassword(e.target.value)}
+              value={unlockInput}
+              onChange={(e) => setUnlockInput(e.target.value)}
               autoComplete="off"
               autoFocus
               sx={{ mb: 2 }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && localMasterPassword) {
-                  setMasterPassword(localMasterPassword);
+                if (e.key === 'Enter' && unlockInput) {
+                  setMasterPassword(unlockInput);
                 }
               }}
             />
             <Button
               fullWidth variant="contained" size="large"
-              disabled={!localMasterPassword}
+              disabled={!unlockInput}
               onClick={() => {
-                setMasterPassword(localMasterPassword);
+                setMasterPassword(unlockInput);
               }}
               sx={{ borderRadius: 2, textTransform: 'none' }}
             >
@@ -351,7 +411,7 @@ export function VaultPage() {
   return (
     <Box sx={{ display: 'flex', gap: 3, height: '100%' }}>
       {/* 左侧文件夹侧栏 */}
-      <FolderSidebar />
+      <FolderSidebar totalCount={items.length} />
 
       {/* 右侧内容区 */}
       <Box sx={{ flexGrow: 1, minWidth: 0 }}>
@@ -662,13 +722,19 @@ export function VaultPage() {
           )}
         </DialogContent>
         <DialogActions>
+          {selectedItem && (
+            <Button startIcon={<Edit />} onClick={() => handleEdit(selectedItem)}
+              sx={{ marginRight: 'auto', textTransform: 'none' }}>
+              编辑
+            </Button>
+          )}
           <Button onClick={() => setDialogOpen(false)}>关闭</Button>
         </DialogActions>
       </Dialog>
 
-      {/* 添加密码对话框 */}
-      <Dialog open={editDialogOpen} onClose={() => setEditDialogOpen(false)} maxWidth="sm" fullWidth>
-        <DialogTitle>添加密码项</DialogTitle>
+      {/* 添加/编辑密码对话框 */}
+      <Dialog open={editDialogOpen} onClose={() => { setEditDialogOpen(false); setEditingItem(null); }} maxWidth="sm" fullWidth>
+        <DialogTitle>{editingItem ? '编辑密码项' : '添加密码项'}</DialogTitle>
         <DialogContent>
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mt: 1 }}>
             <TextField label="标题 *" value={editForm.title}

@@ -11,7 +11,7 @@ import {
 } from '@mui/icons-material';
 import { useVaultStore, type FolderData } from '../../stores/vaultStore';
 
-export function FolderSidebar() {
+export function FolderSidebar({ totalCount }: { totalCount?: number }) {
   const {
     folders, selectedFolderId, foldersLoading,
     setSelectedFolder, createFolder, updateFolder, deleteFolder,
@@ -50,7 +50,7 @@ export function FolderSidebar() {
     }
   };
 
-  const totalItems = folders.reduce((sum, f) => sum + f.itemCount, 0);
+  const totalItems = totalCount ?? folders.reduce((sum, f) => sum + f.itemCount, 0);
 
   return (
     <Box sx={{ width: 240, flexShrink: 0 }}>
