@@ -27,8 +27,11 @@ export async function listItems(req: AuthRequest, res: Response): Promise<void> 
 
 export async function createItem(req: AuthRequest, res: Response): Promise<void> {
   try {
-    const { title, username, password, url, notes, tags, folderId } = req.body;
+    const { title, username, password, url, notes, tags, folderId, expiresAt } = req.body;
     const { masterPassword } = req.body;
+
+    console.info('[Vault-Controller] createItem() | title=%s | tags=%s | hasFolder=%s | expiresAt=%s',
+      title?.substring(0, 20), JSON.stringify(tags), !!folderId, expiresAt ?? '-');
 
     if (!masterPassword) {
       res.status(400).json({
@@ -46,6 +49,7 @@ export async function createItem(req: AuthRequest, res: Response): Promise<void>
       notes,
       tags,
       folderId,
+      expiresAt,
     });
 
     await auditService.log(req.userId!, 'CREATE_ITEM', {

@@ -4,6 +4,7 @@ import {
   setup2FA,
   verifySetup2FA,
   verify2FA,
+  verify2FALogin,
   disable2FA,
   regenerateBackupCodes,
   get2FAStatus,
@@ -11,7 +12,10 @@ import {
 
 export const twoFactorRouter = Router();
 
-// 所有 2FA 路由都需要认证
+// 2FA 登录验证（不需要 JWT 认证）
+twoFactorRouter.post('/verify-login', verify2FALogin);
+
+// 以下路由都需要 JWT 认证
 twoFactorRouter.use(authMiddleware);
 
 // GET  /api/v1/2fa/status — 查询 2FA 状态
@@ -23,7 +27,7 @@ twoFactorRouter.post('/setup', setup2FA);
 // POST /api/v1/2fa/verify-setup — 验证 TOTP 并启用 2FA
 twoFactorRouter.post('/verify-setup', verifySetup2FA);
 
-// POST /api/v1/2fa/verify — 登录时验证 TOTP
+// POST /api/v1/2fa/verify — 登录时验证 TOTP（需 JWT）
 twoFactorRouter.post('/verify', verify2FA);
 
 // POST /api/v1/2fa/disable — 禁用 2FA

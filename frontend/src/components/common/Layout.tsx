@@ -72,11 +72,10 @@ export function Layout() {
       </AppBar>
 
       <Container
-        maxWidth={false}
+        maxWidth="lg"
         sx={{
           mt: 3, mb: 4, flexGrow: 1,
           px: { xs: 2, md: 3 },
-          maxWidth: 1400,
         }}
       >
         <Outlet />

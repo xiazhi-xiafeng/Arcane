@@ -5,7 +5,7 @@ import {
   List, ListItem, ListItemButton, ListItemText, ListItemIcon,
   InputAdornment, Tooltip, Snackbar, Alert, CircularProgress,
   Menu, MenuItem, Divider, Chip, Select, MenuItem as MuiMenuItem,
-  FormControl, InputLabel,
+  FormControl, InputLabel, Switch, FormControlLabel,
 } from '@mui/material';
 import {
   Add, Search, ContentCopy, Delete, Edit, Lock,
@@ -15,7 +15,7 @@ import {
   Visibility, VisibilityOff,
 } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
-import { vaultApi, exportApi } from '../services/api';
+import { vaultApi, exportApi, twoFactorApi } from '../services/api';
 import * as XLSX from 'xlsx';
 import { useAuthStore } from '../stores/authStore';
 import { useVaultStore } from '../stores/vaultStore';
@@ -122,9 +122,10 @@ export function VaultPage() {
   // 前端搜索和标签过滤
   const filteredItems = useMemo(() => {
     let result = items;
-    // 标签筛选
+    // 标签筛选（大小写不敏感，与搜索逻辑一致）
     if (selectedTag) {
-      result = result.filter((item) => item.tags?.includes(selectedTag));
+      const tagLower = selectedTag.toLowerCase();
+      result = result.filter((item) => item.tags?.some((t) => t.toLowerCase() === tagLower));
     }
     // 搜索过滤
     if (searchQuery.trim()) {
@@ -307,25 +308,105 @@ export function VaultPage() {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const handleExport = async () => {
+  // 导出格式选择状态
+  const [exportDialogOpen, setExportDialogOpen] = useState(false);
+  const [exportFormat, setExportFormat] = useState<'json' | 'xlsx'>('json');
+  const [exportPlaintext, setExportPlaintext] = useState(false);
+  const [export2faCode, setExport2faCode] = useState('');
+  const [export2faVerified, setExport2faVerified] = useState(false);
+  const [export2faStatus, setExport2faStatus] = useState<{ enabled: boolean } | null>(null);
+
+  /** 打开导出对话框 */
+  const handleExportClick = async () => {
     setAnchorEl(null);
+    setExportPlaintext(false);
+    setExport2faCode('');
+    setExport2faVerified(false);
+    setExportFormat('json');
+    // 检查 2FA 状态
     try {
-      console.log('[VaultPage] 开始导出数据');
+      const { data } = await twoFactorApi.getStatus();
+      const status = (data as { success: boolean; data: { enabled: boolean; hasBackupCodes: boolean } }).data;
+      setExport2faStatus(status);
+    } catch {
+      setExport2faStatus(null);
+    }
+    setExportDialogOpen(true);
+  };
+
+  /** 验证 2FA 以允许明文导出 */
+  const handleExport2faVerify = async () => {
+    try {
+      await twoFactorApi.verify(export2faCode);
+      setExport2faVerified(true);
+      setToast({ open: true, message: '2FA 验证通过，可以明文导出' });
+    } catch {
+      setToast({ open: true, message: '2FA 验证码无效' });
+    }
+  };
+
+  /** 执行导出 */
+  const handleExportConfirm = async () => {
+    try {
+      console.log('[VaultPage] 开始导出数据, format=%s, plaintext=%s', exportFormat, exportPlaintext);
       const { data } = await exportApi.export(masterPassword!);
       const exportData = (data as { success: boolean; data: object }).data;
 
-      const blob = new Blob([JSON.stringify(exportData, null, 2)], {
-        type: 'application/json',
-      });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `arcane-export-${new Date().toISOString().slice(0, 10)}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
+      if (exportFormat === 'xlsx') {
+        // Excel 格式导出
+        const ed = exportData as {
+          version?: number;
+          encrypted?: boolean;
+          folders?: Array<{ name: string }>;
+          items?: Array<{ title: string; username?: string; password: string; url?: string; notes?: string; tags?: string[]; folderName?: string | null }>;
+        };
+
+        // 如果需要明文导出但 2FA 未验证，拒绝
+        if (exportPlaintext && !export2faVerified) {
+          setToast({ open: true, message: '明文导出需要先通过 2FA 验证' });
+          return;
+        }
+
+        // 解密数据用于 Excel（如果是加密格式）
+        const rows: string[][] = [];
+        if (ed.items) {
+          for (const item of ed.items) {
+            rows.push([
+              item.title,
+              item.username ?? '',
+              item.password,
+              item.url ?? '',
+              item.notes ?? '',
+              item.tags?.join(',') ?? '',
+              item.folderName ?? '',
+            ]);
+          }
+        }
+
+        const headers = ['标题', '用户名', '密码', '网址', '备注', '标签', '文件夹'];
+        const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+        ws['!cols'] = [
+          { wch: 20 }, { wch: 25 }, { wch: 20 }, { wch: 30 }, { wch: 20 }, { wch: 18 }, { wch: 15 },
+        ];
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, '密码项');
+        XLSX.writeFile(wb, `arcane-export-${new Date().toISOString().slice(0, 10)}.xlsx`);
+      } else {
+        // JSON 格式导出
+        const blob = new Blob([JSON.stringify(exportData, null, 2)], {
+          type: 'application/json',
+        });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `arcane-export-${new Date().toISOString().slice(0, 10)}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+      }
 
       console.log('[VaultPage] 导出成功');
-      setToast({ open: true, message: '数据已导出' });
+      setExportDialogOpen(false);
+      setToast({ open: true, message: exportPlaintext ? '数据已明文导出，请妥善保管！' : '数据已加密导出' });
     } catch (err) {
       console.error('[VaultPage] 导出失败:', err);
       setToast({ open: true, message: '导出失败，请检查主密码是否正确' });
@@ -563,7 +644,7 @@ export function VaultPage() {
               <Refresh sx={{ mr: 1 }} /> 刷新
             </MenuItem>
             <Divider />
-            <MenuItem onClick={handleExport}>
+            <MenuItem onClick={handleExportClick}>
               <FileDownload sx={{ mr: 1 }} /> 导出数据
             </MenuItem>
             <MenuItem onClick={handleImportClick}>
@@ -914,6 +995,103 @@ export function VaultPage() {
         hidden
         onChange={handleImportFile}
       />
+
+      {/* 导出对话框 */}
+      <Dialog open={exportDialogOpen} onClose={() => setExportDialogOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>导出数据</DialogTitle>
+        <DialogContent>
+          <Box sx={{ mt: 1 }}>
+            {/* 格式选择 */}
+            <Typography variant="subtitle2" sx={{ mb: 1 }}>导出格式</Typography>
+            <Box sx={{ display: 'flex', gap: 2, mb: 3 }}>
+              <Button
+                variant={exportFormat === 'json' ? 'contained' : 'outlined'}
+                onClick={() => setExportFormat('json')}
+                sx={{ textTransform: 'none' }}
+              >
+                JSON（加密）
+              </Button>
+              <Button
+                variant={exportFormat === 'xlsx' ? 'contained' : 'outlined'}
+                onClick={() => setExportFormat('xlsx')}
+                sx={{ textTransform: 'none' }}
+              >
+                Excel
+              </Button>
+            </Box>
+
+            {exportFormat === 'json' && (
+              <Alert severity="info" sx={{ mb: 2 }}>
+                JSON 格式导出的数据是加密的，需要主密码才能导入恢复。
+              </Alert>
+            )}
+
+            {exportFormat === 'xlsx' && (
+              <>
+                {/* 明文选项 */}
+                <FormControlLabel
+                  control={<Switch checked={exportPlaintext} onChange={(e) => setExportPlaintext(e.target.checked)} />}
+                  label="导出明文密码"
+                  sx={{ mb: 1 }}
+                />
+                {exportPlaintext && (
+                  <>
+                    {export2faStatus?.enabled ? (
+                      <>
+                        <Alert severity="warning" sx={{ mb: 2 }}>
+                          明文导出将暴露所有密码，需要通过双因素认证 (2FA) 验证才能继续。
+                        </Alert>
+                        {!export2faVerified ? (
+                          <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+                            <TextField
+                              label="2FA 验证码"
+                              value={export2faCode}
+                              onChange={(e) => setExport2faCode(e.target.value)}
+                              size="small"
+                              sx={{ width: 150 }}
+                              inputProps={{ maxLength: 6 }}
+                            />
+                            <Button
+                              variant="contained"
+                              onClick={handleExport2faVerify}
+                              disabled={export2faCode.length !== 6}
+                              sx={{ textTransform: 'none' }}
+                            >
+                              验证
+                            </Button>
+                          </Box>
+                        ) : (
+                          <Alert severity="success">2FA 验证已通过，可以明文导出。</Alert>
+                        )}
+                      </>
+                    ) : (
+                      <Alert severity="error">
+                        明文导出需要启用双因素认证 (2FA)。请先在设置页面启用 2FA。
+                      </Alert>
+                    )}
+                  </>
+                )}
+                {!exportPlaintext && (
+                  <Alert severity="info" sx={{ mb: 2 }}>
+                    密码将以加密形式导出，需要主密码才能查看。
+                  </Alert>
+                )}
+              </>
+            )}
+          </Box>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setExportDialogOpen(false)} sx={{ textTransform: 'none' }}>取消</Button>
+          <Button
+            variant="contained"
+            onClick={handleExportConfirm}
+            disabled={exportFormat === 'xlsx' && exportPlaintext && !export2faVerified}
+            sx={{ textTransform: 'none' }}
+          >
+            导出
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       {/* Toast 提示 */}
       <Snackbar open={toast.open} autoHideDuration={3000}

@@ -1,5 +1,8 @@
 import type { Request, Response } from 'express';
 import { twoFactorService } from '../services/2fa.service.js';
+import { generateTokenPair } from '../config/jwt.js';
+import { auditService } from '../services/audit.service.js';
+import { getClientIp, getUserAgent } from '../utils/request.js';
 
 interface AuthRequest extends Request {
   userId?: string;
@@ -158,6 +161,51 @@ export async function regenerateBackupCodes(req: AuthRequest, res: Response): Pr
   } catch (err) {
     console.error('[2FA-API] regenerate 异常:', err);
     res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: '操作失败' } });
+  }
+}
+
+/** 2FA 登录验证（不需要 JWT，只需要 userId + 2FA token） */
+export async function verify2FALogin(req: Request, res: Response): Promise<void> {
+  try {
+    const { userId, token } = req.body;
+    if (!userId || !token || typeof token !== 'string') {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: '请提供用户ID和验证码' },
+      });
+      return;
+    }
+
+    console.log('[2FA-API] POST /2fa/verify-login, 用户=%s', userId);
+    const result = await twoFactorService.verify(userId, token);
+
+    if (!result.success) {
+      console.warn('[2FA-API] verify-login 失败: %s', result.code);
+      res.status(401).json({
+        success: false,
+        error: { code: 'INVALID_CODE', message: '验证码无效' },
+      });
+      return;
+    }
+
+    // 2FA 验证通过，生成 JWT token
+    const tokens = generateTokenPair(userId);
+
+    await auditService.log(userId, '2FA_LOGIN', {
+      ipAddress: getClientIp(req),
+      userAgent: getUserAgent(req),
+    }).catch(() => {});
+
+    res.json({
+      success: true,
+      data: {
+        ...tokens,
+        verifiedWithBackup: result.verifiedWithBackup ?? false,
+      },
+    });
+  } catch (err) {
+    console.error('[2FA-API] verify-login 异常:', err);
+    res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: '验证失败' } });
   }
 }
 

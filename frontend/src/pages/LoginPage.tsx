@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate, Link as RouterLink } from 'react-router-dom';
 import {
   Box, Card, CardContent, TextField, Button, Typography,
   Alert, InputAdornment, IconButton, CircularProgress, Link,
 } from '@mui/material';
-import { Visibility, VisibilityOff, LockOutlined } from '@mui/icons-material';
+import { Visibility, VisibilityOff, LockOutlined, Person } from '@mui/icons-material';
 import { authApi } from '../services/api';
 import { useAuthStore } from '../stores/authStore';
 
@@ -13,27 +13,36 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const { setTokens, setUserId, setRequires2FA, setMasterPassword, userId: storedUserId } = useAuthStore();
+  const [userId, setUserId] = useState('');
+  const { setTokens, setUserId: storeSetUserId, setRequires2FA, setMasterPassword, userId: storedUserId } = useAuthStore();
   const navigate = useNavigate();
+
+  // 初始化时使用存储的 userId
+  useEffect(() => {
+    if (storedUserId) {
+      setUserId(storedUserId);
+    }
+  }, [storedUserId]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setLoading(true);
 
-    console.info('[LoginPage] handleSubmit() | 密码长度=%d', password.length);
+    console.info('[LoginPage] handleSubmit() | userId=%s | 密码长度=%d', userId, password.length);
     try {
-      const { data } = await authApi.login(password, storedUserId || undefined);
+      const { data } = await authApi.login(password, userId || undefined);
       console.info('[LoginPage] 登录响应 | requires2FA=%s | hasUserId=%s',
         !!data.data.requires2FA, !!data.data.userId);
       if (data.data.requires2FA) {
         setRequires2FA(true);
-        setUserId(data.data.userId);
+        storeSetUserId(data.data.userId);
+        setMasterPassword(password); // 保留主密码用于 2FA 验证后重新登录
         navigate('/2fa');
         return;
       }
       setTokens(data.data.accessToken, data.data.refreshToken);
-      setUserId(data.data.userId);
+      storeSetUserId(data.data.userId);
       setMasterPassword(password);
       console.info('[LoginPage] 登录成功, 跳转 /vault');
       navigate('/vault');
@@ -82,6 +91,25 @@ export function LoginPage() {
           {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
           <form onSubmit={handleSubmit}>
+            {/* 用户 ID 输入 */}
+            <TextField
+              fullWidth
+              label="用户 ID（可选，多用户时填写）"
+              value={userId}
+              onChange={(e) => setUserId(e.target.value)}
+              autoComplete="off"
+              size="small"
+              sx={{ mb: 2 }}
+              InputProps={{
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <Person fontSize="small" />
+                  </InputAdornment>
+                ),
+              }}
+              helperText="留空则使用上次登录的用户"
+            />
+
             <TextField
               fullWidth
               label="主密码"

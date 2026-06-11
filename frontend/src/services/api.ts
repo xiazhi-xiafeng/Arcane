@@ -132,6 +132,26 @@ export const exportApi = {
     api.post('/vault/import', { masterPassword, data }),
 };
 
+// 2FA API
+export const twoFactorApi = {
+  getStatus: () => api.get('/2fa/status'),
+
+  setup: () => api.post('/2fa/setup'),
+
+  verifySetup: (token: string) => api.post('/2fa/verify-setup', { token }),
+
+  verify: (token: string) => api.post('/2fa/verify', { token }),
+
+  /** 2FA 登录验证（不需要 JWT，验证通过后返回 token） */
+  verifyLogin: (userId: string, token: string) =>
+    api.post('/2fa/verify-login', { userId, token }),
+
+  disable: (token: string) => api.post('/2fa/disable', { token }),
+
+  regenerateBackupCodes: (token: string) =>
+    api.post('/2fa/backup-codes/regenerate', { token }),
+};
+
 // Audit API
 export const auditApi = {
   list: (params?: { page?: number; limit?: number }) =>
