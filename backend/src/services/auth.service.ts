@@ -170,6 +170,15 @@ export class AuthService {
     await db.update(users).set({ role: newRole, updatedAt: new Date().toISOString() }).where(eq(users.id, targetUserId));
   }
 
+  /** 验证主密码是否正确（解锁保险库用） */
+  async verifyMasterPassword(userId: string, masterPassword: string): Promise<boolean> {
+    const db = getDb();
+    const rows = await db.select({ masterPasswordHash: users.masterPasswordHash }).from(users).where(eq(users.id, userId)).limit(1);
+    const user = rows[0];
+    if (!user) return false;
+    return verifyPassword(user.masterPasswordHash, masterPassword);
+  }
+
   /** 删除用户（管理员用） */
   async deleteUser(adminId: string, targetUserId: string): Promise<void> {
     const db = getDb();

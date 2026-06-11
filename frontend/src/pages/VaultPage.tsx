@@ -12,10 +12,10 @@ import {
   MoreVert, VpnKey, Logout, Refresh, Link as LinkIcon,
   ViewList, ViewModule, Settings,
   AutoAwesome, FileDownload, FileUpload, Warning,
-  Visibility, VisibilityOff, Share, PeopleAlt,
+  Visibility, VisibilityOff,
 } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
-import { vaultApi, exportApi, twoFactorApi, shareApi, authApi } from '../services/api';
+import { vaultApi, exportApi, twoFactorApi, authApi } from '../services/api';
 import * as XLSX from 'xlsx';
 import { useAuthStore } from '../stores/authStore';
 import { useVaultStore } from '../stores/vaultStore';
@@ -45,9 +45,11 @@ export function VaultPage() {
   const [items, setItems] = useState<VaultItemRow[]>([]);
   const [loading, setLoading] = useState(true);
   // masterPassword 仅从 authStore 内存中获取（不持久化，刷新后需重新输入）
-  const { logout: authLogout, masterPassword, setMasterPassword, userId } = useAuthStore();
+  const { logout: authLogout, masterPassword, setMasterPassword } = useAuthStore();
   const unlocked = !!masterPassword;
   const [unlockInput, setUnlockInput] = useState('');
+  const [unlockLoading, setUnlockLoading] = useState(false);
+  const [unlockError, setUnlockError] = useState('');
   const [selectedItem, setSelectedItem] = useState<VaultItemRow | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
@@ -61,21 +63,6 @@ export function VaultPage() {
   const [genAnchorEl, setGenAnchorEl] = useState<null | HTMLElement>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
-  // 共享相关状态
-  const [shareDialogOpen, setShareDialogOpen] = useState(false);
-  const [shareTargetUserId, setShareTargetUserId] = useState('');
-  const [sharePermission, setSharePermission] = useState<'view' | 'edit'>('view');
-  const [shareLoading, setShareLoading] = useState(false);
-  const [shareList, setShareList] = useState<Array<{
-    id: string; sharedWithUsername: string; permission: string;
-  }>>([]);
-  const [userList, setUserList] = useState<Array<{ id: string; username: string; role: string }>>([]);
-  const [sharedWithMeOpen, setSharedWithMeOpen] = useState(false);
-  const [sharedWithMeItems, setSharedWithMeItems] = useState<Array<{
-    id: string; title: string; username: string | null; url: string | null;
-    password: string; notes: string | null; tags: string[] | null;
-    ownerUsername: string; permission: 'view' | 'edit'; shareId: string;
-  }>>([]);
   const [expiringItems, setExpiringItems] = useState<Array<{ id: string; expiresAt: string; daysLeft: number }>>([]);
   // 跟踪哪些密码项的密码是可见的，以及对应的自动隐藏定时器
   const [revealedItems, setRevealedItems] = useState<Set<string>>(new Set());
@@ -317,77 +304,23 @@ export function VaultPage() {
     }
   };
 
-  /** 打开共享对话框 */
-  const handleOpenShare = async (itemId: string) => {
-    setShareDialogOpen(true);
-    setShareTargetUserId('');
-    setSharePermission('view');
-    setShareLoading(false);
-
-    // 加载共享列表
+  /** 解锁保险库 - 先服务端验证主密码 */
+  const handleUnlock = async () => {
+    if (!unlockInput) return;
+    setUnlockLoading(true);
+    setUnlockError('');
     try {
-      const { data } = await shareApi.getItemShares(itemId);
-      const result = (data as { success: boolean; data: Array<{ id: string; sharedWithUsername: string; permission: string }> }).data;
-      setShareList(result);
-    } catch {
-      setShareList([]);
-    }
-
-    // 加载用户列表
-    try {
-      const { data } = await authApi.listUsers();
-      const result = (data as { success: boolean; data: Array<{ id: string; username: string; role: string }> }).data;
-      setUserList(result.filter((u) => u.id !== userId));
-    } catch {
-      setUserList([]);
-    }
-  };
-
-  /** 执行共享 */
-  const handleShare = async () => {
-    if (!selectedItem || !shareTargetUserId) return;
-    setShareLoading(true);
-    try {
-      await shareApi.shareItem(selectedItem.id, shareTargetUserId, sharePermission);
-      setToast({ open: true, message: '密码项已共享' });
-      // 刷新共享列表
-      const { data } = await shareApi.getItemShares(selectedItem.id);
-      const result = (data as { success: boolean; data: Array<{ id: string; sharedWithUsername: string; permission: string }> }).data;
-      setShareList(result);
-      setShareTargetUserId('');
-    } catch (err) {
-      const axiosErr = err as { response?: { data?: { error?: { message?: string } } } };
-      setToast({ open: true, message: axiosErr.response?.data?.error?.message || '共享失败' });
-    } finally {
-      setShareLoading(false);
-    }
-  };
-
-  /** 取消共享 */
-  const handleUnshare = async (shareId: string) => {
-    try {
-      await shareApi.unshareItem(shareId);
-      setToast({ open: true, message: '已取消共享' });
-      if (selectedItem) {
-        const { data } = await shareApi.getItemShares(selectedItem.id);
-        const result = (data as { success: boolean; data: Array<{ id: string; sharedWithUsername: string; permission: string }> }).data;
-        setShareList(result);
+      const { data } = await authApi.verifyMasterPassword(unlockInput);
+      const result = (data as { success: boolean; data: { valid: boolean } }).data;
+      if (result.valid) {
+        setMasterPassword(unlockInput);
+      } else {
+        setUnlockError('主密码不正确');
       }
     } catch {
-      setToast({ open: true, message: '取消共享失败' });
-    }
-  };
-
-  /** 打开共享给我的 */
-  const handleOpenSharedWithMe = async () => {
-    if (!masterPassword) return;
-    setSharedWithMeOpen(true);
-    try {
-      const { data } = await shareApi.getSharedWithMe(masterPassword);
-      const result = (data as { success: boolean; data: typeof sharedWithMeItems }).data;
-      setSharedWithMeItems(result);
-    } catch {
-      setSharedWithMeItems([]);
+      setUnlockError('验证失败，请重试');
+    } finally {
+      setUnlockLoading(false);
     }
   };
 
@@ -621,25 +554,25 @@ export function VaultPage() {
               label="主密码"
               type="password"
               value={unlockInput}
-              onChange={(e) => setUnlockInput(e.target.value)}
+              onChange={(e) => { setUnlockInput(e.target.value); setUnlockError(''); }}
               autoComplete="off"
               autoFocus
               sx={{ mb: 2 }}
+              error={!!unlockError}
+              helperText={unlockError}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && unlockInput) {
-                  setMasterPassword(unlockInput);
+                if (e.key === 'Enter' && unlockInput && !unlockLoading) {
+                  handleUnlock();
                 }
               }}
             />
             <Button
               fullWidth variant="contained" size="large"
-              disabled={!unlockInput}
-              onClick={() => {
-                setMasterPassword(unlockInput);
-              }}
+              disabled={!unlockInput || unlockLoading}
+              onClick={handleUnlock}
               sx={{ borderRadius: 2, textTransform: 'none' }}
             >
-              解锁
+              {unlockLoading ? <CircularProgress size={24} color="inherit" /> : '解锁'}
             </Button>
           </CardContent>
         </Card>
@@ -719,11 +652,6 @@ export function VaultPage() {
               </IconButton>
             </Tooltip>
           </Box>
-
-          <Button variant="outlined" startIcon={<PeopleAlt />} onClick={handleOpenSharedWithMe}
-            sx={{ borderRadius: 2, textTransform: 'none', flexShrink: 0 }}>
-            共享给我的
-          </Button>
 
           <Button variant="contained" startIcon={<Add />} onClick={handleCreate}
             sx={{ borderRadius: 2, textTransform: 'none', flexShrink: 0 }}>
@@ -975,10 +903,6 @@ export function VaultPage() {
                 sx={{ textTransform: 'none' }}>
                 编辑
               </Button>
-              <Button startIcon={<Share />} onClick={() => { setDialogOpen(false); handleOpenShare(selectedItem.id); }}
-                sx={{ textTransform: 'none' }}>
-                共享
-              </Button>
             </>
           )}
           <Button onClick={() => setDialogOpen(false)} sx={{ ml: 'auto' }}>关闭</Button>
@@ -1191,123 +1115,6 @@ export function VaultPage() {
           >
             导出
           </Button>
-        </DialogActions>
-      </Dialog>
-
-      {/* 共享对话框 */}
-      <Dialog open={shareDialogOpen} onClose={() => setShareDialogOpen(false)} maxWidth="sm" fullWidth>
-        <DialogTitle>共享密码项</DialogTitle>
-        <DialogContent>
-          <Box sx={{ mt: 1 }}>
-            {/* 已共享列表 */}
-            {shareList.length > 0 && (
-              <Box sx={{ mb: 3 }}>
-                <Typography variant="subtitle2" sx={{ mb: 1 }}>已共享给</Typography>
-                {shareList.map((s) => (
-                  <Box key={s.id} sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
-                    <Typography variant="body2" sx={{ flex: 1 }}>{s.sharedWithUsername}</Typography>
-                    <Chip label={s.permission === 'edit' ? '可编辑' : '仅查看'} size="small"
-                      color={s.permission === 'edit' ? 'primary' : 'default'} variant="outlined" />
-                    <IconButton size="small" color="error" onClick={() => handleUnshare(s.id)}>
-                      <Delete fontSize="small" />
-                    </IconButton>
-                  </Box>
-                ))}
-                <Divider sx={{ my: 2 }} />
-              </Box>
-            )}
-
-            {/* 添加共享 */}
-            <Typography variant="subtitle2" sx={{ mb: 1 }}>共享给其他用户</Typography>
-            {userList.length === 0 ? (
-              <Alert severity="info">暂无其他用户可共享</Alert>
-            ) : (
-              <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
-                <FormControl size="small" sx={{ flex: 1 }}>
-                  <Select
-                    value={shareTargetUserId}
-                    onChange={(e) => setShareTargetUserId(e.target.value)}
-                    displayEmpty
-                  >
-                    <MenuItem value="" disabled>选择用户</MenuItem>
-                    {userList.map((u) => (
-                      <MenuItem key={u.id} value={u.id}>{u.username}</MenuItem>
-                    ))}
-                  </Select>
-                </FormControl>
-                <FormControl size="small" sx={{ minWidth: 100 }}>
-                  <Select value={sharePermission} onChange={(e) => setSharePermission(e.target.value as 'view' | 'edit')}>
-                    <MenuItem value="view">仅查看</MenuItem>
-                    <MenuItem value="edit">可编辑</MenuItem>
-                  </Select>
-                </FormControl>
-                <Button variant="contained" size="small" onClick={handleShare}
-                  disabled={!shareTargetUserId || shareLoading}
-                  sx={{ textTransform: 'none' }}>
-                  {shareLoading ? <CircularProgress size={20} /> : '共享'}
-                </Button>
-              </Box>
-            )}
-          </Box>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setShareDialogOpen(false)} sx={{ textTransform: 'none' }}>关闭</Button>
-        </DialogActions>
-      </Dialog>
-
-      {/* 共享给我的对话框 */}
-      <Dialog open={sharedWithMeOpen} onClose={() => setSharedWithMeOpen(false)} maxWidth="md" fullWidth>
-        <DialogTitle>共享给我的密码</DialogTitle>
-        <DialogContent>
-          {sharedWithMeItems.length === 0 ? (
-            <Box sx={{ textAlign: 'center', py: 4 }}>
-              <PeopleAlt sx={{ fontSize: 48, color: 'text.disabled', mb: 1 }} />
-              <Typography color="text.secondary">暂无其他用户共享给你的密码</Typography>
-            </Box>
-          ) : (
-            <List>
-              {sharedWithMeItems.map((item) => (
-                <ListItem key={item.shareId}
-                  secondaryAction={
-                    <Box sx={{ display: 'flex', gap: 0.5 }}>
-                      <Tooltip title="复制密码">
-                        <IconButton onClick={() => handleCopy(item.password, '密码')}>
-                          <ContentCopy />
-                        </IconButton>
-                      </Tooltip>
-                    </Box>
-                  }
-                >
-                  <ListItemIcon>
-                    <VpnKey />
-                  </ListItemIcon>
-                  <ListItemText
-                    primary={
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                        {item.title}
-                        <Chip
-                          label={item.permission === 'edit' ? '可编辑' : '仅查看'}
-                          size="small"
-                          color={item.permission === 'edit' ? 'primary' : 'default'}
-                          variant="outlined"
-                        />
-                      </Box>
-                    }
-                    secondary={
-                      <Typography variant="body2" color="text.secondary">
-                        来自 {item.ownerUsername}
-                        {item.username && ` | ${item.username}`}
-                        {item.url && ` | ${item.url}`}
-                      </Typography>
-                    }
-                  />
-                </ListItem>
-              ))}
-            </List>
-          )}
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setSharedWithMeOpen(false)} sx={{ textTransform: 'none' }}>关闭</Button>
         </DialogActions>
       </Dialog>
 

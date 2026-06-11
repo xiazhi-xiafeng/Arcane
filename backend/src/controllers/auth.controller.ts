@@ -239,6 +239,27 @@ export async function updateUserRole(req: AuthRequest, res: Response): Promise<v
   }
 }
 
+/** 验证主密码（解锁保险库用） */
+export async function verifyMasterPassword(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const { masterPassword } = req.body;
+    if (!masterPassword) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: '请输入主密码' },
+      });
+      return;
+    }
+    const valid = await authService.verifyMasterPassword(req.userId!, masterPassword);
+    res.json({ success: true, data: { valid } });
+  } catch {
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: '验证失败' },
+    });
+  }
+}
+
 /** 删除用户（管理员） */
 export async function deleteUser(req: AuthRequest, res: Response): Promise<void> {
   try {

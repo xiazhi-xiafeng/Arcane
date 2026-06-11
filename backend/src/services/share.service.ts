@@ -50,28 +50,33 @@ export class ShareService {
     }
 
     // 检查是否已经共享
-    const existing = db.select({ id: sharedItems.id })
+    const existing = db.select({ id: sharedItems.id, createdAt: sharedItems.createdAt })
       .from(sharedItems)
       .where(and(eq(sharedItems.itemId, itemId), eq(sharedItems.sharedWithUserId, targetUserId)))
       .limit(1)
       .get();
 
+    let shareId: string;
+    let shareCreatedAt: string;
+
     if (existing) {
-      // 更新权限
+      // 更新权限，保留原有ID和创建时间
       db.update(sharedItems)
         .set({ permission })
         .where(eq(sharedItems.id, existing.id))
         .run();
+      shareId = existing.id;
+      shareCreatedAt = existing.createdAt;
     } else {
-      const id = generateId();
-      const now = new Date().toISOString();
+      shareId = generateId();
+      shareCreatedAt = new Date().toISOString();
       db.insert(sharedItems).values({
-        id,
+        id: shareId,
         itemId,
         ownerId,
         sharedWithUserId: targetUserId,
         permission,
-        createdAt: now,
+        createdAt: shareCreatedAt,
       }).run();
     }
 
@@ -83,14 +88,14 @@ export class ShareService {
       .get();
 
     return {
-      id: existing?.id ?? generateId(),
+      id: shareId,
       itemId,
       ownerId,
       ownerUsername: owner?.username ?? '',
       sharedWithUserId: targetUserId,
       sharedWithUsername: targetUser.username,
       permission,
-      createdAt: new Date().toISOString(),
+      createdAt: shareCreatedAt,
       title: item.title,
     };
   }
@@ -120,7 +125,7 @@ export class ShareService {
     const db = getDb();
 
     // 验证密码项属于当前用户
-    const item = db.select({ id: vaultItems.id, userId: vaultItems.userId })
+    const item = db.select({ id: vaultItems.id, userId: vaultItems.userId, title: vaultItems.title })
       .from(vaultItems)
       .where(eq(vaultItems.id, itemId))
       .limit(1)
@@ -151,7 +156,7 @@ export class ShareService {
         ...share,
         ownerUsername: owner?.username ?? '',
         sharedWithUsername: target?.username ?? '',
-        title: item.id, // 不需要在这里返回 title
+        title: item.title,
       });
     }
 
