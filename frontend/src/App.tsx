@@ -7,6 +7,7 @@ import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { TwoFactorPage } from './pages/TwoFactorPage';
 import { VaultPage } from './pages/VaultPage';
+import { OrgPage } from './pages/OrgPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { AuditLogPage } from './pages/AuditLogPage';
 import { CircularProgress, Box } from '@mui/material';
@@ -59,6 +60,7 @@ export default function App() {
       >
         <Route index element={<Navigate to="/vault" replace />} />
         <Route path="vault" element={<VaultPage />} />
+        <Route path="org" element={<OrgPage />} />
         <Route path="audit" element={<AuditLogPage />} />
         <Route path="settings" element={<SettingsPage />} />
       </Route>

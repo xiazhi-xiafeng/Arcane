@@ -3,7 +3,7 @@ import {
   AppBar, Toolbar, Typography, Container, Box, IconButton, Tooltip,
   Button, Chip,
 } from '@mui/material';
-import { VpnKey, Settings, Shield, Logout, Person } from '@mui/icons-material';
+import { VpnKey, Settings, Shield, Logout, Person, Business } from '@mui/icons-material';
 import { useAuthStore } from '../../stores/authStore';
 
 export function Layout() {
@@ -20,6 +20,7 @@ export function Layout() {
 
   const navItems = [
     { path: '/vault', label: '保险库', icon: <VpnKey /> },
+    { path: '/org', label: '组织', icon: <Business /> },
     { path: '/audit', label: '审计日志', icon: <Shield /> },
     { path: '/settings', label: '设置', icon: <Settings /> },
   ];
