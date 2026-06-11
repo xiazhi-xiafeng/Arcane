@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { orgApi } from '../services/api';
+import { getErrorMessage } from '../utils/error.js';
 
 export interface OrgData {
   id: string;
@@ -86,13 +87,6 @@ interface OrgState {
   setCurrentOrg: (org: OrgData | null) => void;
   clearCurrentOrg: () => void;
   clearError: () => void;
-}
-
-/** 提取错误消息 */
-function getErrorMessage(err: unknown): string {
-  if (err instanceof Error) return err.message;
-  if (typeof err === 'string') return err;
-  return '未知错误';
 }
 
 export const useOrgStore = create<OrgState>((set, get) => ({

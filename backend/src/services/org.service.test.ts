@@ -46,8 +46,10 @@ describe('OrgService - 组织管理', () => {
   describe('createOrg', () => {
     it('创建组织后创建者自动成为 owner', async () => {
       const userId = createTestUser(db, `org-creator-${Date.now()}`);
+      console.log('[TEST] createOrg: 创建组织 | userId=%s', userId);
       const org = await service.createOrg(userId, '测试组织');
 
+      console.log('[TEST] createOrg: 验证结果 | orgId=%s | role=%s | memberCount=%d', org.id, org.currentUserRole, org.memberCount);
       expect(org.id).toBeDefined();
       expect(org.name).toBe('测试组织');
       expect(org.currentUserRole).toBe('owner');
@@ -57,8 +59,10 @@ describe('OrgService - 组织管理', () => {
 
     it('创建组织时可设置描述和图标', async () => {
       const userId = createTestUser(db, `org-desc-${Date.now()}`);
+      console.log('[TEST] createOrg: 带描述和图标 | userId=%s', userId);
       const org = await service.createOrg(userId, '带描述的组织', '这是描述', '🏢');
 
+      console.log('[TEST] createOrg: 验证描述=%s | 图标=%s', org.description, org.icon);
       expect(org.description).toBe('这是描述');
       expect(org.icon).toBe('🏢');
     });
@@ -95,7 +99,9 @@ describe('OrgService - 组织管理', () => {
       const outsider = createTestUser(db, `getorg-outsider-${Date.now()}`);
       const org = await service.createOrg(owner, '私有组织');
 
+      console.log('[TEST] getOrg: 非成员尝试访问 | orgId=%s | outsiderId=%s', org.id, outsider);
       await expect(service.getOrg(org.id, outsider)).rejects.toThrow('ORG_NOT_MEMBER');
+      console.log('[TEST] getOrg: 权限拒绝正确 | 错误码=ORG_NOT_MEMBER');
     });
   });
 
@@ -116,7 +122,9 @@ describe('OrgService - 组织管理', () => {
 
       await service.addMember(org.id, owner, member, 'member');
 
+      console.log('[TEST] updateOrg: 普通成员尝试更新 | orgId=%s | memberId=%s | memberRole=member', org.id, member);
       await expect(service.updateOrg(org.id, member, { name: '被篡改' })).rejects.toThrow('ORG_PERMISSION_DENIED');
+      console.log('[TEST] updateOrg: 权限拒绝正确 | 错误码=ORG_PERMISSION_DENIED');
     });
   });
 
@@ -128,11 +136,15 @@ describe('OrgService - 组织管理', () => {
 
       await service.addMember(org.id, owner, admin, 'admin');
 
+      console.log('[TEST] deleteOrg: admin尝试删除 | orgId=%s | adminId=%s', org.id, admin);
       // admin 不能删除
       await expect(service.deleteOrg(org.id, admin)).rejects.toThrow('ORG_PERMISSION_DENIED');
+      console.log('[TEST] deleteOrg: admin权限拒绝正确 | 错误码=ORG_PERMISSION_DENIED');
 
       // owner 可以删除
+      console.log('[TEST] deleteOrg: owner执行删除 | orgId=%s', org.id);
       await service.deleteOrg(org.id, owner);
+      console.log('[TEST] deleteOrg: owner删除成功');
     });
   });
 });
@@ -178,7 +190,9 @@ describe('OrgService - 成员管理', () => {
 
       await service.addMember(org.id, owner, member, 'member');
 
+      console.log('[TEST] addMember: 普通成员尝试邀请 | orgId=%s | memberId=%s | targetId=%s', org.id, member, target);
       await expect(service.addMember(org.id, member, target, 'member')).rejects.toThrow('ORG_PERMISSION_DENIED');
+      console.log('[TEST] addMember: 权限拒绝正确 | 错误码=ORG_PERMISSION_DENIED');
     });
 
     it('不能邀请自己', async () => {
@@ -295,7 +309,9 @@ describe('OrgService - 密码库管理', () => {
 
       await service.addMember(org.id, owner, member, 'member');
 
+      console.log('[TEST] createVault: 普通成员尝试创建组织密码库 | orgId=%s | memberId=%s', org.id, member);
       await expect(service.createVault(org.id, member, '非法密码库')).rejects.toThrow('ORG_PERMISSION_DENIED');
+      console.log('[TEST] createVault: 权限拒绝正确 | 错误码=ORG_PERMISSION_DENIED');
     });
   });
 
@@ -395,7 +411,9 @@ describe('OrgService - 密码库权限管理', () => {
 
       await service.grantVaultPermission(vault.id, owner, editor, 'edit');
 
+      console.log('[TEST] grantVaultPermission: editor尝试授权 | vaultId=%s | editorId=%s | targetId=%s', vault.id, editor, target);
       await expect(service.grantVaultPermission(vault.id, editor, target, 'view')).rejects.toThrow('VAULT_PERMISSION_DENIED');
+      console.log('[TEST] grantVaultPermission: 权限拒绝正确 | 错误码=VAULT_PERMISSION_DENIED');
     });
   });
 

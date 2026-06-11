@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { folderApi, tagApi, vaultApi } from '../services/api';
+import { getErrorMessage } from '../utils/error.js';
 
 export interface FolderData {
   id: string;
@@ -66,13 +67,6 @@ interface VaultState {
   deleteItem: (id: string) => Promise<void>;
 
   clearError: () => void;
-}
-
-/** 提取错误消息 */
-function getErrorMessage(err: unknown): string {
-  if (err instanceof Error) return err.message;
-  if (typeof err === 'string') return err;
-  return '未知错误';
 }
 
 export const useVaultStore = create<VaultState>((set, get) => ({
