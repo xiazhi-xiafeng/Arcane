@@ -244,15 +244,19 @@ export async function verifyMasterPassword(req: AuthRequest, res: Response): Pro
   try {
     const { masterPassword } = req.body;
     if (!masterPassword) {
+      console.warn('[Auth] verifyMasterPassword: 缺少主密码参数, userId=%s', req.userId);
       res.status(400).json({
         success: false,
         error: { code: 'VALIDATION_ERROR', message: '请输入主密码' },
       });
       return;
     }
+    console.log('[Auth] verifyMasterPassword: 开始验证, userId=%s', req.userId);
     const valid = await authService.verifyMasterPassword(req.userId!, masterPassword);
+    console.log('[Auth] verifyMasterPassword: 验证结果=%s, userId=%s', valid, req.userId);
     res.json({ success: true, data: { valid } });
-  } catch {
+  } catch (err) {
+    console.error('[Auth] verifyMasterPassword: 验证异常, userId=%s, error=%s', req.userId, (err as Error).message);
     res.status(500).json({
       success: false,
       error: { code: 'INTERNAL_ERROR', message: '验证失败' },

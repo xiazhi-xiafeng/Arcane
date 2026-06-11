@@ -75,12 +75,44 @@ export const refreshTokens = sqliteTable('refresh_tokens', {
   revokedAt: text('revoked_at'),
 });
 
-// 密码项共享表
-export const sharedItems = sqliteTable('shared_items', {
+// ===== 组织表 =====
+export const organizations = sqliteTable('organizations', {
   id: text('id').primaryKey(),
-  itemId: text('item_id').notNull().references(() => vaultItems.id, { onDelete: 'cascade' }),
-  ownerId: text('owner_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
-  sharedWithUserId: text('shared_with_user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
-  permission: text('permission', { enum: ['view', 'edit'] }).notNull().default('view'),
+  name: text('name').notNull(),
+  description: text('description'),
+  icon: text('icon'),
+  createdBy: text('created_by').notNull().references(() => users.id),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+// ===== 组织成员表 =====
+export const orgMembers = sqliteTable('org_members', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  role: text('role', { enum: ['owner', 'admin', 'member', 'guest'] }).notNull().default('member'),
+  joinedAt: text('joined_at').notNull(),
+});
+
+// ===== 密码库表 =====
+export const vaults = sqliteTable('vaults', {
+  id: text('id').primaryKey(),
+  orgId: text('org_id').references(() => organizations.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  description: text('description'),
+  icon: text('icon'),
+  createdBy: text('created_by').notNull().references(() => users.id),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+// ===== 密码库权限表 =====
+export const vaultPermissions = sqliteTable('vault_permissions', {
+  id: text('id').primaryKey(),
+  vaultId: text('vault_id').notNull().references(() => vaults.id, { onDelete: 'cascade' }),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  permission: text('permission', { enum: ['manage', 'edit', 'view', 'deny'] }).notNull(),
+  grantedBy: text('granted_by').notNull().references(() => users.id),
   createdAt: text('created_at').notNull(),
 });

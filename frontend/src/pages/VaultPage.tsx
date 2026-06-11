@@ -309,15 +309,24 @@ export function VaultPage() {
     if (!unlockInput) return;
     setUnlockLoading(true);
     setUnlockError('');
+    console.log('[VaultPage] 开始验证主密码');
     try {
-      const { data } = await authApi.verifyMasterPassword(unlockInput);
+      const { data, status } = await authApi.verifyMasterPassword(unlockInput);
+      console.log('[VaultPage] 验证响应:', { status, success: (data as { success: boolean }).success });
       const result = (data as { success: boolean; data: { valid: boolean } }).data;
       if (result.valid) {
+        console.log('[VaultPage] 主密码验证通过，解锁保险库');
         setMasterPassword(unlockInput);
       } else {
+        console.warn('[VaultPage] 主密码验证失败：密码不正确');
         setUnlockError('主密码不正确');
       }
-    } catch {
+    } catch (err) {
+      const axiosErr = err as { response?: { status?: number; data?: { error?: { message?: string } } } };
+      console.error('[VaultPage] 主密码验证请求失败:', {
+        status: axiosErr.response?.status,
+        message: axiosErr.response?.data?.error?.message,
+      });
       setUnlockError('验证失败，请重试');
     } finally {
       setUnlockLoading(false);

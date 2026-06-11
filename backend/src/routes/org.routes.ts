@@ -1,0 +1,37 @@
+import { Router } from 'express';
+import { authMiddleware } from '../middleware/auth.js';
+import {
+  createOrg, listMyOrgs, getOrg, updateOrg, deleteOrg,
+  listMembers, addMember, updateMemberRole, removeMember,
+  createVault, listMyVaults, listOrgVaults, updateVault, deleteVault,
+  listVaultPermissions, grantVaultPermission, revokeVaultPermission,
+} from '../controllers/org.controller.js';
+
+export const orgRouter = Router();
+
+orgRouter.use(authMiddleware);
+
+// 组织管理
+orgRouter.post('/', createOrg);
+orgRouter.get('/', listMyOrgs);
+orgRouter.get('/:orgId', getOrg);
+orgRouter.put('/:orgId', updateOrg);
+orgRouter.delete('/:orgId', deleteOrg);
+
+// 成员管理
+orgRouter.get('/:orgId/members', listMembers);
+orgRouter.post('/:orgId/members', addMember);
+orgRouter.put('/:orgId/members/:userId/role', updateMemberRole);
+orgRouter.delete('/:orgId/members/:userId', removeMember);
+
+// 密码库管理
+orgRouter.post('/vaults', createVault);
+orgRouter.get('/vaults', listMyVaults);
+orgRouter.get('/:orgId/vaults', listOrgVaults);
+orgRouter.put('/vaults/:vaultId', updateVault);
+orgRouter.delete('/vaults/:vaultId', deleteVault);
+
+// 密码库权限管理
+orgRouter.get('/vaults/:vaultId/permissions', listVaultPermissions);
+orgRouter.post('/vaults/:vaultId/permissions', grantVaultPermission);
+orgRouter.delete('/vaults/:vaultId/permissions/:userId', revokeVaultPermission);

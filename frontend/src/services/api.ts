@@ -168,3 +168,54 @@ export const auditApi = {
   list: (params?: { page?: number; limit?: number }) =>
     api.get('/audit', { params }),
 };
+
+// Organization API
+export const orgApi = {
+  // 组织管理
+  createOrg: (data: { name: string; description?: string; icon?: string }) =>
+    api.post('/org', data),
+
+  listMyOrgs: () => api.get('/org'),
+
+  getOrg: (orgId: string) => api.get(`/org/${orgId}`),
+
+  updateOrg: (orgId: string, data: { name?: string; description?: string; icon?: string }) =>
+    api.put(`/org/${orgId}`, data),
+
+  deleteOrg: (orgId: string) => api.delete(`/org/${orgId}`),
+
+  // 成员管理
+  listMembers: (orgId: string) => api.get(`/org/${orgId}/members`),
+
+  addMember: (orgId: string, userId: string, role: string) =>
+    api.post(`/org/${orgId}/members`, { userId, role }),
+
+  updateMemberRole: (orgId: string, userId: string, role: string) =>
+    api.put(`/org/${orgId}/members/${userId}/role`, { role }),
+
+  removeMember: (orgId: string, userId: string) =>
+    api.delete(`/org/${orgId}/members/${userId}`),
+
+  // 密码库管理
+  createVault: (data: { orgId?: string | null; name: string; description?: string; icon?: string }) =>
+    api.post('/org/vaults', data),
+
+  listMyVaults: () => api.get('/org/vaults'),
+
+  listOrgVaults: (orgId: string) => api.get(`/org/${orgId}/vaults`),
+
+  updateVault: (vaultId: string, data: { name?: string; description?: string; icon?: string }) =>
+    api.put(`/org/vaults/${vaultId}`, data),
+
+  deleteVault: (vaultId: string) => api.delete(`/org/vaults/${vaultId}`),
+
+  // 密码库权限管理
+  listVaultPermissions: (vaultId: string) =>
+    api.get(`/org/vaults/${vaultId}/permissions`),
+
+  grantVaultPermission: (vaultId: string, userId: string, permission: string) =>
+    api.post(`/org/vaults/${vaultId}/permissions`, { userId, permission }),
+
+  revokeVaultPermission: (vaultId: string, userId: string) =>
+    api.delete(`/org/vaults/${vaultId}/permissions/${userId}`),
+};

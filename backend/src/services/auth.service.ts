@@ -172,11 +172,17 @@ export class AuthService {
 
   /** 验证主密码是否正确（解锁保险库用） */
   async verifyMasterPassword(userId: string, masterPassword: string): Promise<boolean> {
+    console.log('[AuthService] verifyMasterPassword: 查询用户哈希, userId=%s', userId);
     const db = getDb();
     const rows = await db.select({ masterPasswordHash: users.masterPasswordHash }).from(users).where(eq(users.id, userId)).limit(1);
     const user = rows[0];
-    if (!user) return false;
-    return verifyPassword(user.masterPasswordHash, masterPassword);
+    if (!user) {
+      console.warn('[AuthService] verifyMasterPassword: 用户不存在, userId=%s', userId);
+      return false;
+    }
+    const valid = verifyPassword(user.masterPasswordHash, masterPassword);
+    console.log('[AuthService] verifyMasterPassword: 验证完成, userId=%s, valid=%s', userId, valid);
+    return valid;
   }
 
   /** 删除用户（管理员用） */

@@ -111,17 +111,49 @@ export function getDb() {
 
       CREATE INDEX IF NOT EXISTS idx_audit_user_time ON audit_logs(user_id, created_at DESC);
 
-      CREATE TABLE IF NOT EXISTS shared_items (
+      CREATE TABLE IF NOT EXISTS organizations (
         id TEXT PRIMARY KEY,
-        item_id TEXT NOT NULL REFERENCES vault_items(id) ON DELETE CASCADE,
-        owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        shared_with_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        permission TEXT NOT NULL DEFAULT 'view',
+        name TEXT NOT NULL,
+        description TEXT,
+        icon TEXT,
+        created_by TEXT NOT NULL REFERENCES users(id),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS org_members (
+        id TEXT PRIMARY KEY,
+        org_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        role TEXT NOT NULL DEFAULT 'member',
+        joined_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_org_members_org ON org_members(org_id);
+      CREATE INDEX IF NOT EXISTS idx_org_members_user ON org_members(user_id);
+
+      CREATE TABLE IF NOT EXISTS vaults (
+        id TEXT PRIMARY KEY,
+        org_id TEXT REFERENCES organizations(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        description TEXT,
+        icon TEXT,
+        created_by TEXT NOT NULL REFERENCES users(id),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS vault_permissions (
+        id TEXT PRIMARY KEY,
+        vault_id TEXT NOT NULL REFERENCES vaults(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        permission TEXT NOT NULL,
+        granted_by TEXT NOT NULL REFERENCES users(id),
         created_at TEXT NOT NULL
       );
 
-      CREATE INDEX IF NOT EXISTS idx_shared_items_item ON shared_items(item_id);
-      CREATE INDEX IF NOT EXISTS idx_shared_items_shared_with ON shared_items(shared_with_user_id);
+      CREATE INDEX IF NOT EXISTS idx_vault_permissions_vault ON vault_permissions(vault_id);
+      CREATE INDEX IF NOT EXISTS idx_vault_permissions_user ON vault_permissions(user_id);
     `);
 
     // 增量迁移：为已有数据库添加新列
@@ -153,6 +185,13 @@ export function getDb() {
     if (!columnNames.includes('expires_at')) {
       sqlite.exec('ALTER TABLE vault_items ADD COLUMN expires_at TEXT');
       console.log('[DB] 迁移: 添加 vault_items.expires_at 列');
+    }
+
+    // 迁移：删除已废弃的 shared_items 表
+    const sharedItemsTable = sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='shared_items'").all() as Array<{ name: string }>;
+    if (sharedItemsTable.length > 0) {
+      sqlite.exec('DROP TABLE IF EXISTS shared_items');
+      console.log('[DB] 迁移: 删除废弃的 shared_items 表');
     }
 
     dbInstance = drizzle(sqlite, { schema });
