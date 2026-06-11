@@ -47,8 +47,8 @@ export const authApi = {
   register: (masterPassword: string, hint?: string) =>
     api.post('/auth/register', { masterPassword, masterPasswordHint: hint }),
 
-  login: (masterPassword: string) =>
-    api.post('/auth/login', { masterPassword }),
+  login: (masterPassword: string, userId?: string) =>
+    api.post('/auth/login', { masterPassword, userId }),
 
   refresh: (refreshToken: string) =>
     api.post('/auth/refresh', { refreshToken }),

@@ -3,8 +3,11 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 import * as schema from '../models/schema.js';
 import path from 'node:path';
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
-const DB_PATH = process.env.DATABASE_URL || './db/arcane.db';
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+// 使用绝对路径，避免工作目录变化导致数据库文件不一致
+const DB_PATH = process.env.DATABASE_URL || path.resolve(__dirname, '../../db/arcane.db');
 
 function ensureDbDir(): void {
   const dir = path.dirname(DB_PATH);

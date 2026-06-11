@@ -3,6 +3,9 @@ import { authService } from '../services/auth.service.js';
 import { auditService } from '../services/audit.service.js';
 import { generateTokenPair, verifyRefreshToken } from '../config/jwt.js';
 import { getClientIp, getUserAgent } from '../utils/request.js';
+import { getDb } from '../config/database.js';
+import { users } from '../models/schema.js';
+import { desc } from 'drizzle-orm';
 import type { AuthRequest } from '../middleware/auth.js';
 
 export async function register(req: Request, res: Response): Promise<void> {
@@ -50,12 +53,11 @@ export async function login(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    // 如果没有提供 userId，尝试单用户模式（查找第一个用户）
+    // 如果没有提供 userId，尝试单用户模式（查找最新注册的用户）
     let resolvedUserId = userId;
     if (!resolvedUserId) {
-      const db = (await import('../config/database.js')).getDb();
-      const { users } = await import('../models/schema.js');
-      const rows = await db.select({ id: users.id }).from(users).limit(1);
+      const db = getDb();
+      const rows = await db.select({ id: users.id }).from(users).orderBy(desc(users.createdAt)).limit(1);
       if (rows.length === 0) {
         res.status(401).json({
           success: false,

@@ -13,7 +13,7 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const { setTokens, setUserId, setRequires2FA } = useAuthStore();
+  const { setTokens, setUserId, setRequires2FA, setMasterPassword, userId: storedUserId } = useAuthStore();
   const navigate = useNavigate();
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -23,7 +23,7 @@ export function LoginPage() {
 
     console.info('[LoginPage] handleSubmit() | 密码长度=%d', password.length);
     try {
-      const { data } = await authApi.login(password);
+      const { data } = await authApi.login(password, storedUserId || undefined);
       console.info('[LoginPage] 登录响应 | requires2FA=%s | hasUserId=%s',
         !!data.data.requires2FA, !!data.data.userId);
       if (data.data.requires2FA) {
@@ -34,8 +34,7 @@ export function LoginPage() {
       }
       setTokens(data.data.accessToken, data.data.refreshToken);
       setUserId(data.data.userId);
-      // 将 masterPassword 保存到 sessionStorage，VaultPage 可直接使用
-      sessionStorage.setItem('masterPassword', password);
+      setMasterPassword(password);
       console.info('[LoginPage] 登录成功, 跳转 /vault');
       navigate('/vault');
     } catch (err: unknown) {

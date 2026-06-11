@@ -6,15 +6,18 @@ interface AuthState {
   isAuthenticated: boolean;
   requires2FA: boolean;
   userId: string | null;
+  // 主密码仅保存在内存中，不持久化到任何存储
+  masterPassword: string | null;
 
   setTokens: (access: string, refresh: string) => void;
   setRequires2FA: (required: boolean) => void;
   setUserId: (id: string) => void;
+  setMasterPassword: (password: string) => void;
   logout: () => void;
   clearTokens: () => void;
 }
 
-// 从 localStorage 恢复认证状态
+// 从 localStorage 恢复认证状态（不含 masterPassword）
 function getInitialAuthState() {
   const token = localStorage.getItem('accessToken');
   const refreshToken = localStorage.getItem('refreshToken');
@@ -25,6 +28,7 @@ function getInitialAuthState() {
     isAuthenticated: !!token,
     requires2FA: false,
     userId,
+    masterPassword: null as string | null,
   };
 }
 
@@ -44,6 +48,8 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ userId });
   },
 
+  setMasterPassword: (masterPassword) => set({ masterPassword }),
+
   logout: () => {
     localStorage.removeItem('accessToken');
     localStorage.removeItem('refreshToken');
@@ -54,6 +60,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       isAuthenticated: false,
       requires2FA: false,
       userId: null,
+      masterPassword: null,
     });
   },
 
@@ -64,6 +71,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       token: null,
       refreshToken: null,
       isAuthenticated: false,
+      masterPassword: null,
     });
   },
 }));

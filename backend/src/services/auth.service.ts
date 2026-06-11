@@ -63,8 +63,9 @@ export class AuthService {
       throw new Error('AUTH_INVALID_PASSWORD');
     }
 
-    console.info(`[Auth] Verifying password for user: ${userId}`);
+    console.info(`[Auth] Verifying password for user: ${userId}, hash length: ${user.masterPasswordHash?.length ?? 0}`);
     const isValid = await verifyPassword(user.masterPasswordHash, masterPassword);
+    console.info(`[Auth] Password verification result for user: ${userId} => ${isValid}`);
     if (!isValid) {
       console.warn(`[Auth] Invalid password for user: ${userId}`);
       throw new Error('AUTH_INVALID_PASSWORD');

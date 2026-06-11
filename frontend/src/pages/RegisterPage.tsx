@@ -15,7 +15,7 @@ export function RegisterPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const { setTokens, setUserId } = useAuthStore();
+  const { setTokens, setUserId, setMasterPassword } = useAuthStore();
   const navigate = useNavigate();
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -36,7 +36,7 @@ export function RegisterPage() {
       const { data } = await authApi.register(password, hint || undefined);
       setTokens(data.data.accessToken, data.data.refreshToken);
       setUserId(data.data.userId);
-      sessionStorage.setItem('masterPassword', password);
+      setMasterPassword(password);
       navigate('/vault');
     } catch (err: unknown) {
       const axiosErr = err as { response?: { data?: { error?: { message?: string } } } };

@@ -12,6 +12,7 @@ import {
   MoreVert, VpnKey, Logout, Refresh, Link as LinkIcon,
   ViewList, ViewModule, Settings,
   AutoAwesome, FileDownload, FileUpload, Warning,
+  Visibility, VisibilityOff,
 } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import { vaultApi, exportApi } from '../services/api';
@@ -42,9 +43,11 @@ interface VaultItemRow {
 export function VaultPage() {
   const [items, setItems] = useState<VaultItemRow[]>([]);
   const [loading, setLoading] = useState(true);
-  // 从 sessionStorage 恢复 masterPassword（关闭浏览器后自动清除）
-  const [masterPassword, setMasterPassword] = useState(() => sessionStorage.getItem('masterPassword') || '');
-  const [unlocked, setUnlocked] = useState(() => !!sessionStorage.getItem('masterPassword'));
+  // masterPassword 从 authStore 内存中获取（不持久化）
+  const { logout: authLogout, masterPassword: storedMasterPassword, setMasterPassword } = useAuthStore();
+  const [localMasterPassword, setLocalMasterPassword] = useState('');
+  const unlocked = !!storedMasterPassword;
+  const masterPassword = storedMasterPassword || localMasterPassword;
   const [selectedItem, setSelectedItem] = useState<VaultItemRow | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
@@ -57,7 +60,8 @@ export function VaultPage() {
   const [genAnchorEl, setGenAnchorEl] = useState<null | HTMLElement>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [expiringItems, setExpiringItems] = useState<Array<{ id: string; expiresAt: string; daysLeft: number }>>([]);
-  const { logout } = useAuthStore();
+  // 跟踪哪些密码项的密码是可见的
+  const [revealedItems, setRevealedItems] = useState<Set<string>>(new Set());
   const clipboardTimeout = useSettingsStore((s) => s.clipboardTimeout);
   const navigate = useNavigate();
 
@@ -125,12 +129,23 @@ export function VaultPage() {
     );
   }, [items, searchQuery]);
 
-  const handleCopy = (text: string, label: string) => {
+  const handleCopy = (text: string, label: string, itemId?: string) => {
     const timeoutMs = clipboardTimeout * 1000;
     console.log('[Clipboard] 复制 "%s", %d秒后清除', label, clipboardTimeout);
     navigator.clipboard.writeText(text).then(() => {
       console.log('[Clipboard] 剪贴板写入成功, 开始%d秒倒计时', clipboardTimeout);
       setToast({ open: true, message: `${label} 已复制` });
+      // 复制密码后临时显示，超时后重新隐藏
+      if (itemId && label === '密码') {
+        setRevealedItems((prev) => new Set(prev).add(itemId));
+        setTimeout(() => {
+          setRevealedItems((prev) => {
+            const next = new Set(prev);
+            next.delete(itemId);
+            return next;
+          });
+        }, timeoutMs);
+      }
       setTimeout(() => {
         navigator.clipboard.writeText('').then(() => {
           console.log('[Clipboard] 剪贴板已清除 (%d秒到期)', clipboardTimeout);
@@ -140,6 +155,18 @@ export function VaultPage() {
       }, timeoutMs);
     }).catch((err) => {
       console.error('[Clipboard] 剪贴板写入失败:', err);
+    });
+  };
+
+  const toggleReveal = (itemId: string) => {
+    setRevealedItems((prev) => {
+      const next = new Set(prev);
+      if (next.has(itemId)) {
+        next.delete(itemId);
+      } else {
+        next.add(itemId);
+      }
+      return next;
     });
   };
 
@@ -212,8 +239,7 @@ export function VaultPage() {
   };
 
   const handleLogout = () => {
-    sessionStorage.removeItem('masterPassword');
-    logout();
+    authLogout();
     navigate('/login');
   };
 
@@ -295,24 +321,22 @@ export function VaultPage() {
               fullWidth
               label="主密码"
               type="password"
-              value={masterPassword}
-              onChange={(e) => setMasterPassword(e.target.value)}
+              value={localMasterPassword}
+              onChange={(e) => setLocalMasterPassword(e.target.value)}
               autoComplete="off"
               autoFocus
               sx={{ mb: 2 }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && masterPassword) {
-                  sessionStorage.setItem('masterPassword', masterPassword);
-                  setUnlocked(true);
+                if (e.key === 'Enter' && localMasterPassword) {
+                  setMasterPassword(localMasterPassword);
                 }
               }}
             />
             <Button
               fullWidth variant="contained" size="large"
-              disabled={!masterPassword}
+              disabled={!localMasterPassword}
               onClick={() => {
-                sessionStorage.setItem('masterPassword', masterPassword);
-                setUnlocked(true);
+                setMasterPassword(localMasterPassword);
               }}
               sx={{ borderRadius: 2, textTransform: 'none' }}
             >
@@ -464,8 +488,13 @@ export function VaultPage() {
                     <ListItem
                       secondaryAction={
                         <Box sx={{ display: 'flex', gap: 0.5 }}>
+                          <Tooltip title={revealedItems.has(item.id) ? '隐藏密码' : '显示密码'}>
+                            <IconButton onClick={() => toggleReveal(item.id)}>
+                              {revealedItems.has(item.id) ? <VisibilityOff /> : <Visibility />}
+                            </IconButton>
+                          </Tooltip>
                           <Tooltip title="复制密码">
-                            <IconButton onClick={() => handleCopy(item.password, '密码')}>
+                            <IconButton onClick={() => handleCopy(item.password, '密码', item.id)}>
                               <ContentCopy />
                             </IconButton>
                           </Tooltip>
@@ -493,6 +522,9 @@ export function VaultPage() {
                               {item.username && (
                                 <Typography variant="caption">{item.username}</Typography>
                               )}
+                              <Typography variant="caption" sx={{ fontFamily: 'monospace' }}>
+                                {revealedItems.has(item.id) ? item.password : '••••••••'}
+                              </Typography>
                               {item.url && (
                                 <Typography variant="caption" color="text.disabled" noWrap sx={{ maxWidth: 200 }}>
                                   {item.url}
@@ -551,8 +583,13 @@ export function VaultPage() {
                     )}
                   </CardContent>
                   <Box sx={{ display: 'flex', justifyContent: 'flex-end', px: 1, pb: 1 }}>
+                    <Tooltip title={revealedItems.has(item.id) ? '隐藏密码' : '显示密码'}>
+                      <IconButton size="small" onClick={(e) => { e.stopPropagation(); toggleReveal(item.id); }}>
+                        {revealedItems.has(item.id) ? <VisibilityOff fontSize="small" /> : <Visibility fontSize="small" />}
+                      </IconButton>
+                    </Tooltip>
                     <Tooltip title="复制密码">
-                      <IconButton size="small" onClick={(e) => { e.stopPropagation(); handleCopy(item.password, '密码'); }}>
+                      <IconButton size="small" onClick={(e) => { e.stopPropagation(); handleCopy(item.password, '密码', item.id); }}>
                         <ContentCopy fontSize="small" />
                       </IconButton>
                     </Tooltip>
@@ -590,12 +627,17 @@ export function VaultPage() {
                     ),
                   }} />
               )}
-              <TextField label="密码" value={selectedItem.password} fullWidth type="text"
+              <TextField label="密码" value={
+                  selectedItem && revealedItems.has(selectedItem.id) ? selectedItem.password : '••••••••'
+                } fullWidth type="text"
                 InputProps={{
                   readOnly: true,
                   endAdornment: (
                     <InputAdornment position="end">
-                      <IconButton onClick={() => handleCopy(selectedItem.password, '密码')}>
+                      <IconButton onClick={() => selectedItem && toggleReveal(selectedItem.id)}>
+                        {selectedItem && revealedItems.has(selectedItem.id) ? <VisibilityOff /> : <Visibility />}
+                      </IconButton>
+                      <IconButton onClick={() => selectedItem && handleCopy(selectedItem.password, '密码', selectedItem.id)}>
                         <ContentCopy />
                       </IconButton>
                     </InputAdornment>
