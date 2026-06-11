@@ -1,5 +1,7 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
 import { useAuthStore } from './stores/authStore';
+import { authApi } from './services/api';
 import { Layout } from './components/common/Layout';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
@@ -7,10 +9,37 @@ import { TwoFactorPage } from './pages/TwoFactorPage';
 import { VaultPage } from './pages/VaultPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { AuditLogPage } from './pages/AuditLogPage';
+import { CircularProgress, Box } from '@mui/material';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated } = useAuthStore();
+  const { isAuthenticated, username, role, setUsername, setRole, setUserId, logout } = useAuthStore();
+  const [loading, setLoading] = useState(isAuthenticated && (!username || !role));
+
+  useEffect(() => {
+    if (isAuthenticated && (!username || !role)) {
+      authApi.getMe()
+        .then(({ data }) => {
+          const user = (data as { success: boolean; data: { id: string; username: string; role: string } }).data;
+          setUserId(user.id);
+          setUsername(user.username);
+          setRole(user.role);
+        })
+        .catch(() => {
+          // token 无效，登出
+          logout();
+        })
+        .finally(() => setLoading(false));
+    }
+  }, [isAuthenticated, username, role, setUserId, setUsername, setRole, logout]);
+
   if (!isAuthenticated) return <Navigate to="/login" replace />;
+  if (loading) {
+    return (
+      <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh' }}>
+        <CircularProgress />
+      </Box>
+    );
+  }
   return <>{children}</>;
 }
 

@@ -165,3 +165,18 @@ export const auditApi = {
   list: (params?: { page?: number; limit?: number }) =>
     api.get('/audit', { params }),
 };
+
+// Share API
+export const shareApi = {
+  shareItem: (itemId: string, targetUserId: string, permission: 'view' | 'edit') =>
+    api.post('/share', { itemId, targetUserId, permission }),
+
+  unshareItem: (shareId: string) =>
+    api.delete(`/share/${shareId}`),
+
+  getItemShares: (itemId: string) =>
+    api.get(`/share/item/${itemId}`),
+
+  getSharedWithMe: (masterPassword: string) =>
+    api.get('/share/shared-with-me', { params: { masterPassword } }),
+};

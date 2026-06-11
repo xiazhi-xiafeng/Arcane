@@ -74,3 +74,13 @@ export const refreshTokens = sqliteTable('refresh_tokens', {
   createdAt: text('created_at').notNull(),
   revokedAt: text('revoked_at'),
 });
+
+// 密码项共享表
+export const sharedItems = sqliteTable('shared_items', {
+  id: text('id').primaryKey(),
+  itemId: text('item_id').notNull().references(() => vaultItems.id, { onDelete: 'cascade' }),
+  ownerId: text('owner_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  sharedWithUserId: text('shared_with_user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  permission: text('permission', { enum: ['view', 'edit'] }).notNull().default('view'),
+  createdAt: text('created_at').notNull(),
+});

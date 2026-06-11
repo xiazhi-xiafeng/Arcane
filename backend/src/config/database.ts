@@ -110,6 +110,18 @@ export function getDb() {
       );
 
       CREATE INDEX IF NOT EXISTS idx_audit_user_time ON audit_logs(user_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS shared_items (
+        id TEXT PRIMARY KEY,
+        item_id TEXT NOT NULL REFERENCES vault_items(id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        shared_with_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        permission TEXT NOT NULL DEFAULT 'view',
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_shared_items_item ON shared_items(item_id);
+      CREATE INDEX IF NOT EXISTS idx_shared_items_shared_with ON shared_items(shared_with_user_id);
     `);
 
     // 增量迁移：为已有数据库添加新列

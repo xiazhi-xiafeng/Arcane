@@ -8,6 +8,7 @@ import { settingsRouter } from './routes/settings.routes.js';
 import { twoFactorRouter } from './routes/2fa.routes.js';
 import { folderRouter } from './routes/folder.routes.js';
 import { auditRouter } from './routes/audit.routes.js';
+import { shareRouter } from './routes/share.routes.js';
 import { errorHandler } from './middleware/errorHandler.js';
 
 // 全局未处理异常捕获
@@ -54,6 +55,7 @@ app.use('/api/v1/folders', folderRouter);
 app.use('/api/v1/audit', auditRouter);
 app.use('/api/v1/settings', settingsRouter);
 app.use('/api/v1/2fa', twoFactorRouter);
+app.use('/api/v1/share', shareRouter);
 
 // 健康检查
 app.get('/api/health', (_req, res) => {
