@@ -1,6 +1,6 @@
 import { getDb } from '../config/database.js';
-import { vaultItems, folders } from '../models/schema.js';
-import { eq, and, isNull, sql, desc } from 'drizzle-orm';
+import { vaultItems, folders, vaults, vaultPermissions, orgMembers } from '../models/schema.js';
+import { eq, and, isNull, sql, desc, or } from 'drizzle-orm';
 import { generateId } from '../config/jwt.js';
 import { encryptPipeline, decryptPipeline } from '../crypto/index.js';
 import type { EncryptedPacket } from '../crypto/index.js';
@@ -13,6 +13,7 @@ export interface CreateVaultItemInput {
   notes?: string;
   tags?: string[];
   folderId?: string | null;
+  vaultId?: string | null;
   expiresAt?: string | null;
 }
 
@@ -25,19 +26,73 @@ export interface VaultItemOutput {
   notes?: string;
   tags: string[];
   folderId: string | null;
+  vaultId: string | null;
   createdAt: string;
   updatedAt: string;
   expiresAt?: string | null;
 }
 
 export class VaultService {
+  /**
+   * 检查用户对密码库的访问权限
+   * @returns 权限级别: 'manage' | 'edit' | 'view' | null(无权限)
+   */
+  private checkVaultAccess(userId: string, vaultId: string): string | null {
+    const db = getDb();
+
+    // 1. 检查直接权限
+    const perm = db.select({ permission: vaultPermissions.permission }).from(vaultPermissions)
+      .where(and(eq(vaultPermissions.vaultId, vaultId), eq(vaultPermissions.userId, userId))).limit(1).get();
+    if (perm) {
+      console.info('[Vault-Service] checkVaultAccess: 直接权限=%s, vaultId=%s', perm.permission, vaultId);
+      return perm.permission;
+    }
+
+    // 2. 检查组织角色（owner/admin 自动获得 manage 权限）
+    const vault = db.select({ orgId: vaults.orgId }).from(vaults).where(eq(vaults.id, vaultId)).limit(1).get();
+    if (vault?.orgId) {
+      const orgMember = db.select({ role: orgMembers.role }).from(orgMembers)
+        .where(and(eq(orgMembers.orgId, vault.orgId), eq(orgMembers.userId, userId))).limit(1).get();
+      if (orgMember?.role === 'owner' || orgMember?.role === 'admin') {
+        console.info('[Vault-Service] checkVaultAccess: 通过组织角色获得manage权限, role=%s', orgMember.role);
+        return 'manage';
+      }
+    }
+
+    console.info('[Vault-Service] checkVaultAccess: 无权限, vaultId=%s, userId=%s', vaultId, userId);
+    return null;
+  }
+
+  /**
+   * 验证用户对密码库有最低权限
+   * @throws VAULT_PERMISSION_DENIED
+   */
+  private requireVaultAccess(userId: string, vaultId: string, minPermission: 'manage' | 'edit' | 'view' = 'view'): string {
+    const perm = this.checkVaultAccess(userId, vaultId);
+    if (!perm) throw new Error('VAULT_PERMISSION_DENIED');
+
+    const levels: Record<string, number> = { view: 1, edit: 2, manage: 3 };
+    if ((levels[perm] ?? 0) < (levels[minPermission] ?? 0)) {
+      console.info('[Vault-Service] requireVaultAccess: 权限不足, 需要=%s, 实际=%s', minPermission, perm);
+      throw new Error('VAULT_PERMISSION_DENIED');
+    }
+    return perm;
+  }
+
   async create(
     userId: string,
     masterPassword: string,
     input: CreateVaultItemInput,
   ): Promise<{ id: string }> {
-    console.info('[Vault-Service] create() 开始 | userId=%s | title=%s | hasFolder=%s | hasExpires=%s',
-      userId, input.title?.substring(0, 20), !!input.folderId, !!input.expiresAt);
+    console.info('[Vault-Service] create() 开始 | userId=%s | title=%s | vaultId=%s | hasFolder=%s | hasExpires=%s',
+      userId, input.title?.substring(0, 20), input.vaultId ?? 'personal', !!input.folderId, !!input.expiresAt);
+
+    // 如果指定了 vaultId，验证用户有编辑权限
+    if (input.vaultId) {
+      this.requireVaultAccess(userId, input.vaultId, 'edit');
+      console.info('[Vault-Service] create() 密码库权限验证通过 | vaultId=%s', input.vaultId);
+    }
+
     const db = getDb();
     const id = generateId();
     const now = new Date().toISOString();
@@ -64,6 +119,7 @@ export class VaultService {
     await db.insert(vaultItems).values({
       id,
       userId,
+      vaultId: input.vaultId ?? null,
       folderId: input.folderId ?? null,
       title: this.packEncrypted(encryptedTitle),
       username: encryptedUsername ? this.packEncrypted(encryptedUsername) : null,
@@ -88,16 +144,54 @@ export class VaultService {
 
   async list(
     userId: string,
-    options: { page?: number; limit?: number; search?: string; tag?: string; folderId?: string; masterPassword?: string },
+    options: { page?: number; limit?: number; search?: string; tag?: string; folderId?: string; vaultId?: string; masterPassword?: string },
   ): Promise<{ items: VaultItemOutput[]; total: number }> {
-    console.info('[Vault-Service] list() | userId=%s | page=%d | limit=%d | search=%s | tag=%s | folderId=%s | decrypt=%s',
-      userId, options.page, options.limit, options.search ?? '-', options.tag ?? '-', options.folderId ?? '-', !!options.masterPassword);
+    console.info('[Vault-Service] list() | userId=%s | page=%d | limit=%d | search=%s | tag=%s | folderId=%s | vaultId=%s | decrypt=%s',
+      userId, options.page, options.limit, options.search ?? '-', options.tag ?? '-', options.folderId ?? '-', options.vaultId ?? '-', !!options.masterPassword);
     const db = getDb();
     const page = options.page || 1;
     const limit = options.limit || 20;
     const offset = (page - 1) * limit;
 
-    const conditions = [eq(vaultItems.userId, userId), isNull(vaultItems.deletedAt)];
+    const conditions = [isNull(vaultItems.deletedAt)];
+
+    // vaultId 筛选逻辑
+    if (options.vaultId) {
+      // 指定密码库：验证权限后只查该密码库
+      this.requireVaultAccess(userId, options.vaultId, 'view');
+      conditions.push(eq(vaultItems.vaultId, options.vaultId));
+      console.info('[Vault-Service] list() 按密码库查询 | vaultId=%s', options.vaultId);
+    } else {
+      // 未指定密码库：查个人项 + 有权限的密码库项
+      // 个人项：vaultId 为 null 且属于用户
+      // 密码库项：通过 vaultPermissions 表有权限的
+      const accessibleVaultIds = db.select({ vaultId: vaultPermissions.vaultId })
+        .from(vaultPermissions)
+        .where(eq(vaultPermissions.userId, userId)).all().map(r => r.vaultId);
+
+      // 还需要加上用户是组织 owner/admin 的密码库
+      const orgVaultIds = db.select({ id: vaults.id })
+        .from(vaults)
+        .innerJoin(orgMembers, and(eq(orgMembers.orgId, vaults.orgId), eq(orgMembers.userId, userId)))
+        .where(or(eq(orgMembers.role, 'owner'), eq(orgMembers.role, 'admin')))
+        .all().map(r => r.id);
+
+      const allAccessibleVaultIds = [...new Set([...accessibleVaultIds, ...orgVaultIds])];
+
+      if (allAccessibleVaultIds.length > 0) {
+        // 个人项 + 有权限的密码库项
+        conditions.push(
+          or(
+            and(eq(vaultItems.userId, userId), isNull(vaultItems.vaultId)),
+            ...allAccessibleVaultIds.map(vid => eq(vaultItems.vaultId, vid))
+          )!
+        );
+      } else {
+        // 只有个人项
+        conditions.push(eq(vaultItems.userId, userId));
+        conditions.push(isNull(vaultItems.vaultId));
+      }
+    }
 
     // 文件夹筛选
     if (options.folderId) {
@@ -165,6 +259,7 @@ export class VaultService {
             notes,
             tags: this.parseTagsSafely(row.tags, row.id),
             folderId: row.folderId ?? null,
+            vaultId: row.vaultId ?? null,
             createdAt: row.createdAt,
             updatedAt: row.updatedAt,
             expiresAt: row.expiresAt ?? null,
@@ -181,6 +276,7 @@ export class VaultService {
             notes: undefined,
             tags: this.parseTagsSafely(row.tags, row.id),
             folderId: row.folderId ?? null,
+            vaultId: row.vaultId ?? null,
             createdAt: row.createdAt,
             updatedAt: row.updatedAt,
             expiresAt: row.expiresAt ?? null,
@@ -201,6 +297,7 @@ export class VaultService {
         notes: row.notes || undefined,
         tags: this.parseTagsSafely(row.tags, row.id),
         folderId: row.folderId ?? null,
+        vaultId: row.vaultId ?? null,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
         expiresAt: row.expiresAt ?? null,
@@ -250,7 +347,6 @@ export class VaultService {
       .where(
         and(
           eq(vaultItems.id, id),
-          eq(vaultItems.userId, userId),
           isNull(vaultItems.deletedAt),
         ),
       )
@@ -261,8 +357,18 @@ export class VaultService {
       throw new Error('VAULT_NOT_FOUND');
     }
 
-    console.info('[Vault-Service] getDecrypted() 开始解密 | itemId=%s', id);
     const row = rows[0];
+
+    // 权限检查：个人项只允许所有者访问，密码库项需要密码库权限
+    if (row.vaultId) {
+      this.requireVaultAccess(userId, row.vaultId, 'view');
+      console.info('[Vault-Service] getDecrypted() 密码库权限验证通过 | vaultId=%s', row.vaultId);
+    } else if (row.userId !== userId) {
+      console.info('[Vault-Service] getDecrypted() 非所有者访问个人项 | itemId=%s', id);
+      throw new Error('VAULT_NOT_FOUND');
+    }
+
+    console.info('[Vault-Service] getDecrypted() 开始解密 | itemId=%s', id);
     const passwordPacket = this.unpackEncrypted(row.password);
 
     try {
@@ -307,6 +413,7 @@ export class VaultService {
         notes,
         tags: this.parseTagsSafely(row.tags, row.id),
         folderId: row.folderId ?? null,
+        vaultId: row.vaultId ?? null,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
         expiresAt: row.expiresAt ?? null,
@@ -326,6 +433,26 @@ export class VaultService {
     console.info('[Vault-Service] update() | itemId=%s | userId=%s | fields=%s',
       id, userId, Object.keys(input).join(','));
     const db = getDb();
+
+    // 先获取密码项，检查权限
+    const existing = db.select({ userId: vaultItems.userId, vaultId: vaultItems.vaultId })
+      .from(vaultItems).where(and(eq(vaultItems.id, id), isNull(vaultItems.deletedAt))).limit(1).get();
+    if (!existing) throw new Error('VAULT_NOT_FOUND');
+
+    // 权限检查
+    if (existing.vaultId) {
+      this.requireVaultAccess(userId, existing.vaultId, 'edit');
+      console.info('[Vault-Service] update() 密码库权限验证通过 | vaultId=%s', existing.vaultId);
+    } else if (existing.userId !== userId) {
+      throw new Error('VAULT_NOT_FOUND');
+    }
+
+    // 如果要移动到新密码库，验证目标密码库权限
+    if (input.vaultId !== undefined && input.vaultId) {
+      this.requireVaultAccess(userId, input.vaultId, 'edit');
+      console.info('[Vault-Service] update() 目标密码库权限验证通过 | vaultId=%s', input.vaultId);
+    }
+
     const now = new Date().toISOString();
 
     const updates: Record<string, unknown> = { updatedAt: now };
@@ -367,6 +494,9 @@ export class VaultService {
     if (input.expiresAt !== undefined) {
       updates.expiresAt = input.expiresAt;
     }
+    if (input.vaultId !== undefined) {
+      updates.vaultId = input.vaultId;
+    }
 
     await db
       .update(vaultItems)
@@ -380,6 +510,20 @@ export class VaultService {
   async delete(id: string, userId: string): Promise<void> {
     console.info('[Vault-Service] delete() | itemId=%s | userId=%s', id, userId);
     const db = getDb();
+
+    // 先获取密码项，检查权限
+    const existing = db.select({ userId: vaultItems.userId, vaultId: vaultItems.vaultId })
+      .from(vaultItems).where(and(eq(vaultItems.id, id), isNull(vaultItems.deletedAt))).limit(1).get();
+    if (!existing) throw new Error('VAULT_NOT_FOUND');
+
+    // 权限检查：需要 manage 权限才能删除
+    if (existing.vaultId) {
+      this.requireVaultAccess(userId, existing.vaultId, 'manage');
+      console.info('[Vault-Service] delete() 密码库权限验证通过 | vaultId=%s', existing.vaultId);
+    } else if (existing.userId !== userId) {
+      throw new Error('VAULT_NOT_FOUND');
+    }
+
     await db
       .update(vaultItems)
       .set({ deletedAt: new Date().toISOString() })
@@ -407,12 +551,36 @@ export class VaultService {
       domain = url;
     }
 
-    console.log('[Vault-Service] 扩展搜索: userId=%s, domain=%s', userId, domain);
+    console.info('[Vault-Service] 扩展搜索: userId=%s, domain=%s', userId, domain);
+
+    // 获取用户有权限访问的所有密码项（个人项 + 密码库项）
+    const accessibleVaultIds = db.select({ vaultId: vaultPermissions.vaultId })
+      .from(vaultPermissions)
+      .where(eq(vaultPermissions.userId, userId)).all().map(r => r.vaultId);
+    const orgVaultIds = db.select({ id: vaults.id })
+      .from(vaults)
+      .innerJoin(orgMembers, and(eq(orgMembers.orgId, vaults.orgId), eq(orgMembers.userId, userId)))
+      .where(or(eq(orgMembers.role, 'owner'), eq(orgMembers.role, 'admin')))
+      .all().map(r => r.id);
+    const allAccessibleVaultIds = [...new Set([...accessibleVaultIds, ...orgVaultIds])];
+
+    const conditions = [isNull(vaultItems.deletedAt)];
+    if (allAccessibleVaultIds.length > 0) {
+      conditions.push(
+        or(
+          and(eq(vaultItems.userId, userId), isNull(vaultItems.vaultId)),
+          ...allAccessibleVaultIds.map(vid => eq(vaultItems.vaultId, vid))
+        )!
+      );
+    } else {
+      conditions.push(eq(vaultItems.userId, userId));
+      conditions.push(isNull(vaultItems.vaultId));
+    }
 
     const rows = await db
       .select()
       .from(vaultItems)
-      .where(and(eq(vaultItems.userId, userId), isNull(vaultItems.deletedAt)));
+      .where(and(...conditions));
 
     const results: Array<{ id: string; title: string; username: string | null; password: string; url: string | null }> = [];
 
@@ -492,6 +660,30 @@ export class VaultService {
     const now = new Date();
     const threshold = new Date(now.getTime() + daysAhead * 24 * 60 * 60 * 1000);
 
+    // 获取用户有权限访问的所有密码项
+    const accessibleVaultIds = db.select({ vaultId: vaultPermissions.vaultId })
+      .from(vaultPermissions)
+      .where(eq(vaultPermissions.userId, userId)).all().map(r => r.vaultId);
+    const orgVaultIds = db.select({ id: vaults.id })
+      .from(vaults)
+      .innerJoin(orgMembers, and(eq(orgMembers.orgId, vaults.orgId), eq(orgMembers.userId, userId)))
+      .where(or(eq(orgMembers.role, 'owner'), eq(orgMembers.role, 'admin')))
+      .all().map(r => r.id);
+    const allAccessibleVaultIds = [...new Set([...accessibleVaultIds, ...orgVaultIds])];
+
+    const conditions = [isNull(vaultItems.deletedAt)];
+    if (allAccessibleVaultIds.length > 0) {
+      conditions.push(
+        or(
+          and(eq(vaultItems.userId, userId), isNull(vaultItems.vaultId)),
+          ...allAccessibleVaultIds.map(vid => eq(vaultItems.vaultId, vid))
+        )!
+      );
+    } else {
+      conditions.push(eq(vaultItems.userId, userId));
+      conditions.push(isNull(vaultItems.vaultId));
+    }
+
     const rows = await db
       .select({
         id: vaultItems.id,
@@ -499,12 +691,7 @@ export class VaultService {
         expiresAt: vaultItems.expiresAt,
       })
       .from(vaultItems)
-      .where(
-        and(
-          eq(vaultItems.userId, userId),
-          isNull(vaultItems.deletedAt),
-        ),
-      );
+      .where(and(...conditions));
 
     const result: Array<{ id: string; title: string; expiresAt: string; daysLeft: number }> = [];
 
@@ -834,6 +1021,7 @@ export class VaultService {
             await db.insert(vaultItems).values({
               id,
               userId,
+              vaultId: null,
               folderId: newFolderId,
               title: JSON.stringify(encTitle),
               username: decUsername

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { authMiddleware } from '../middleware/auth.js';
+import { requireVaultPermission } from '../middleware/vaultPermission.js';
 import {
   createOrg, listMyOrgs, getOrg, updateOrg, deleteOrg,
   listMembers, addMember, updateMemberRole, removeMember,
@@ -28,10 +29,10 @@ orgRouter.delete('/:orgId/members/:userId', removeMember);
 orgRouter.post('/vaults', createVault);
 orgRouter.get('/vaults', listMyVaults);
 orgRouter.get('/:orgId/vaults', listOrgVaults);
-orgRouter.put('/vaults/:vaultId', updateVault);
-orgRouter.delete('/vaults/:vaultId', deleteVault);
+orgRouter.put('/vaults/:vaultId', requireVaultPermission('manage'), updateVault);
+orgRouter.delete('/vaults/:vaultId', requireVaultPermission('manage'), deleteVault);
 
-// 密码库权限管理
-orgRouter.get('/vaults/:vaultId/permissions', listVaultPermissions);
-orgRouter.post('/vaults/:vaultId/permissions', grantVaultPermission);
-orgRouter.delete('/vaults/:vaultId/permissions/:userId', revokeVaultPermission);
+// 密码库权限管理（需要 manage 权限）
+orgRouter.get('/vaults/:vaultId/permissions', requireVaultPermission('manage'), listVaultPermissions);
+orgRouter.post('/vaults/:vaultId/permissions', requireVaultPermission('manage'), grantVaultPermission);
+orgRouter.delete('/vaults/:vaultId/permissions/:userId', requireVaultPermission('manage'), revokeVaultPermission);

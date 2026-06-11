@@ -6,18 +6,27 @@ import type { AuthRequest } from '../middleware/auth.js';
 
 export async function listItems(req: AuthRequest, res: Response): Promise<void> {
   try {
-    const { page, limit, search, tag, folderId, masterPassword } = req.query;
+    const { page, limit, search, tag, folderId, vaultId, masterPassword } = req.query;
     const result = await vaultService.list(req.userId!, {
       page: page ? parseInt(page as string) : 1,
       limit: limit ? parseInt(limit as string) : 20,
       search: search as string,
       tag: tag as string,
       folderId: folderId as string,
+      vaultId: vaultId as string,
       masterPassword: masterPassword as string | undefined,
     });
 
     res.json({ success: true, data: result });
   } catch (err) {
+    const message = err instanceof Error ? err.message : '';
+    if (message === 'VAULT_PERMISSION_DENIED') {
+      res.status(403).json({
+        success: false,
+        error: { code: 'VAULT_PERMISSION_DENIED', message: '无权访问该密码库' },
+      });
+      return;
+    }
     res.status(500).json({
       success: false,
       error: { code: 'INTERNAL_ERROR', message: 'Failed to list items' },
@@ -27,11 +36,11 @@ export async function listItems(req: AuthRequest, res: Response): Promise<void> 
 
 export async function createItem(req: AuthRequest, res: Response): Promise<void> {
   try {
-    const { title, username, password, url, notes, tags, folderId, expiresAt } = req.body;
+    const { title, username, password, url, notes, tags, folderId, vaultId, expiresAt } = req.body;
     const { masterPassword } = req.body;
 
-    console.info('[Vault-Controller] createItem() | title=%s | tags=%s | hasFolder=%s | expiresAt=%s',
-      title?.substring(0, 20), JSON.stringify(tags), !!folderId, expiresAt ?? '-');
+    console.info('[Vault-Controller] createItem() | title=%s | vaultId=%s | tags=%s | hasFolder=%s | expiresAt=%s',
+      title?.substring(0, 20), vaultId ?? 'personal', JSON.stringify(tags), !!folderId, expiresAt ?? '-');
 
     if (!masterPassword) {
       res.status(400).json({
@@ -49,6 +58,7 @@ export async function createItem(req: AuthRequest, res: Response): Promise<void>
       notes,
       tags,
       folderId,
+      vaultId,
       expiresAt,
     });
 
@@ -65,6 +75,13 @@ export async function createItem(req: AuthRequest, res: Response): Promise<void>
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
+    if (msg === 'VAULT_PERMISSION_DENIED') {
+      res.status(403).json({
+        success: false,
+        error: { code: 'VAULT_PERMISSION_DENIED', message: '无权在该密码库中创建密码项' },
+      });
+      return;
+    }
     res.status(500).json({
       success: false,
       error: { code: 'INTERNAL_ERROR', message: `Failed to create item: ${msg}` },
@@ -93,6 +110,13 @@ export async function getItem(req: AuthRequest, res: Response): Promise<void> {
       res.status(404).json({
         success: false,
         error: { code: 'VAULT_NOT_FOUND', message: 'Item not found' },
+      });
+      return;
+    }
+    if (message === 'VAULT_PERMISSION_DENIED') {
+      res.status(403).json({
+        success: false,
+        error: { code: 'VAULT_PERMISSION_DENIED', message: '无权访问该密码项' },
       });
       return;
     }
@@ -134,6 +158,21 @@ export async function updateItem(req: AuthRequest, res: Response): Promise<void>
 
     res.json({ success: true, data: { updatedAt: new Date().toISOString() } });
   } catch (err) {
+    const message = err instanceof Error ? err.message : '';
+    if (message === 'VAULT_NOT_FOUND') {
+      res.status(404).json({
+        success: false,
+        error: { code: 'VAULT_NOT_FOUND', message: 'Item not found' },
+      });
+      return;
+    }
+    if (message === 'VAULT_PERMISSION_DENIED') {
+      res.status(403).json({
+        success: false,
+        error: { code: 'VAULT_PERMISSION_DENIED', message: '无权编辑该密码项' },
+      });
+      return;
+    }
     res.status(500).json({
       success: false,
       error: { code: 'INTERNAL_ERROR', message: 'Failed to update item' },
@@ -155,6 +194,21 @@ export async function deleteItem(req: AuthRequest, res: Response): Promise<void>
 
     res.json({ success: true, data: { message: 'Item deleted' } });
   } catch (err) {
+    const message = err instanceof Error ? err.message : '';
+    if (message === 'VAULT_NOT_FOUND') {
+      res.status(404).json({
+        success: false,
+        error: { code: 'VAULT_NOT_FOUND', message: 'Item not found' },
+      });
+      return;
+    }
+    if (message === 'VAULT_PERMISSION_DENIED') {
+      res.status(403).json({
+        success: false,
+        error: { code: 'VAULT_PERMISSION_DENIED', message: '无权删除该密码项，需要管理权限' },
+      });
+      return;
+    }
     res.status(500).json({
       success: false,
       error: { code: 'INTERNAL_ERROR', message: 'Failed to delete item' },

@@ -69,7 +69,7 @@ export const authApi = {
 
 // Vault API
 export const vaultApi = {
-  list: (params?: { page?: number; limit?: number; search?: string; tag?: string; folderId?: string; masterPassword?: string }) =>
+  list: (params?: { page?: number; limit?: number; search?: string; tag?: string; folderId?: string; vaultId?: string; masterPassword?: string }) =>
     api.get('/vault/items', { params }),
 
   get: (id: string, masterPassword: string) =>
@@ -84,6 +84,7 @@ export const vaultApi = {
     notes?: string;
     tags?: string[];
     folderId?: string | null;
+    vaultId?: string | null;
     expiresAt?: string | null;
   }) => api.post('/vault/items', data),
 
@@ -96,6 +97,7 @@ export const vaultApi = {
     notes?: string;
     tags?: string[];
     folderId?: string | null;
+    vaultId?: string | null;
   }) => api.put(`/vault/items/${id}`, data),
 
   delete: (id: string) => api.delete(`/vault/items/${id}`),
