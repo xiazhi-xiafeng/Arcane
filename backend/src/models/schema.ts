@@ -34,6 +34,7 @@ export const folders = sqliteTable('folders', {
 export const vaultItems = sqliteTable('vault_items', {
   id: text('id').primaryKey(),
   userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  vaultId: text('vault_id').references(() => vaults.id, { onDelete: 'set null' }),
   folderId: text('folder_id').references(() => folders.id, { onDelete: 'set null' }),
   title: text('title').notNull(),
   username: text('username'),

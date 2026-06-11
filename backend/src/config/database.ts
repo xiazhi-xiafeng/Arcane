@@ -64,9 +64,39 @@ export function getDb() {
         updated_at TEXT NOT NULL
       );
 
+      CREATE TABLE IF NOT EXISTS organizations (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT,
+        icon TEXT,
+        created_by TEXT NOT NULL REFERENCES users(id),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS org_members (
+        id TEXT PRIMARY KEY,
+        org_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        role TEXT NOT NULL DEFAULT 'member',
+        joined_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS vaults (
+        id TEXT PRIMARY KEY,
+        org_id TEXT REFERENCES organizations(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        description TEXT,
+        icon TEXT,
+        created_by TEXT NOT NULL REFERENCES users(id),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
       CREATE TABLE IF NOT EXISTS vault_items (
         id TEXT PRIMARY KEY,
         user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        vault_id TEXT REFERENCES vaults(id) ON DELETE SET NULL,
         folder_id TEXT REFERENCES folders(id) ON DELETE SET NULL,
         title TEXT NOT NULL,
         username TEXT,
@@ -87,6 +117,7 @@ export function getDb() {
       );
 
       CREATE INDEX IF NOT EXISTS idx_vault_user ON vault_items(user_id, deleted_at);
+      CREATE INDEX IF NOT EXISTS idx_vault_items_vault_id ON vault_items(vault_id);
       CREATE INDEX IF NOT EXISTS folders_user_id_idx ON folders(user_id);
 
       CREATE TABLE IF NOT EXISTS audit_logs (
@@ -111,37 +142,8 @@ export function getDb() {
 
       CREATE INDEX IF NOT EXISTS idx_audit_user_time ON audit_logs(user_id, created_at DESC);
 
-      CREATE TABLE IF NOT EXISTS organizations (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        description TEXT,
-        icon TEXT,
-        created_by TEXT NOT NULL REFERENCES users(id),
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      );
-
-      CREATE TABLE IF NOT EXISTS org_members (
-        id TEXT PRIMARY KEY,
-        org_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
-        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        role TEXT NOT NULL DEFAULT 'member',
-        joined_at TEXT NOT NULL
-      );
-
       CREATE INDEX IF NOT EXISTS idx_org_members_org ON org_members(org_id);
       CREATE INDEX IF NOT EXISTS idx_org_members_user ON org_members(user_id);
-
-      CREATE TABLE IF NOT EXISTS vaults (
-        id TEXT PRIMARY KEY,
-        org_id TEXT REFERENCES organizations(id) ON DELETE CASCADE,
-        name TEXT NOT NULL,
-        description TEXT,
-        icon TEXT,
-        created_by TEXT NOT NULL REFERENCES users(id),
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      );
 
       CREATE TABLE IF NOT EXISTS vault_permissions (
         id TEXT PRIMARY KEY,
@@ -185,6 +187,16 @@ export function getDb() {
     if (!columnNames.includes('expires_at')) {
       sqlite.exec('ALTER TABLE vault_items ADD COLUMN expires_at TEXT');
       console.log('[DB] 迁移: 添加 vault_items.expires_at 列');
+    }
+    if (!columnNames.includes('vault_id')) {
+      sqlite.exec('ALTER TABLE vault_items ADD COLUMN vault_id TEXT REFERENCES vaults(id) ON DELETE SET NULL');
+      console.log('[DB] 迁移: 添加 vault_items.vault_id 列');
+    }
+    // 创建 vault_id 索引（如果不存在）
+    const vaultIdIndexes = sqlite.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_vault_items_vault_id'").all() as Array<{ name: string }>;
+    if (vaultIdIndexes.length === 0) {
+      sqlite.exec('CREATE INDEX IF NOT EXISTS idx_vault_items_vault_id ON vault_items(vault_id)');
+      console.log('[DB] 迁移: 创建 vault_items.vault_id 索引');
     }
 
     // 迁移：删除已废弃的 shared_items 表
