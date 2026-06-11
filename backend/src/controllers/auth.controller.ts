@@ -55,7 +55,7 @@ export async function register(req: Request, res: Response): Promise<void> {
       });
       return;
     }
-    console.error('Registration error:', message);
+    console.error('Registration error:', err instanceof Error ? err.message : err);
     res.status(500).json({
       success: false,
       error: { code: 'INTERNAL_ERROR', message: 'Registration failed' },

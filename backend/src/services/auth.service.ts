@@ -1,4 +1,4 @@
-import { getDb } from '../config/database.js';
+import { getDb, getSqlite } from '../config/database.js';
 import { users } from '../models/schema.js';
 import { eq, sql } from 'drizzle-orm';
 import { generateId } from '../config/jwt.js';
@@ -34,7 +34,6 @@ export interface UserInfo {
 export class AuthService {
   async register(input: RegisterInput): Promise<LoginResult> {
     console.info('[Auth-Service] register() 开始 | username=%s', input.username);
-    const db = getDb();
 
     // Argon2id 哈希主密码（在事务外执行，避免长时间持有锁）
     const { hash, salt } = await hashPassword(input.masterPassword);
@@ -46,20 +45,23 @@ export class AuthService {
     const id = generateId();
     const now = new Date().toISOString();
 
-    // 使用事务确保用户名检查和插入的原子性，避免竞态条件
-    const result = await db.transaction(async (tx) => {
+    // 使用 better-sqlite3 原生事务确保用户名检查和插入的原子性，避免竞态条件
+    const sqlite = getSqlite();
+    const registerTx = sqlite.transaction(() => {
+      const db = getDb();
+
       // 在事务内检查用户名是否已存在
-      const existing = await tx.select({ id: users.id }).from(users).where(eq(users.username, input.username)).limit(1);
-      if (existing.length > 0) {
+      const existing = db.select({ id: users.id }).from(users).where(eq(users.username, input.username)).limit(1).get();
+      if (existing) {
         throw new Error('AUTH_USERNAME_EXISTS');
       }
 
       // 在事务内计数，决定角色（第一个用户为管理员）
-      const countResult = await tx.select({ count: sql<number>`count(*)` }).from(users);
-      const userCount = countResult[0]?.count ?? 0;
+      const countResult = db.select({ count: sql<number>`count(*)` }).from(users).get();
+      const userCount = countResult?.count ?? 0;
       const role = input.role ?? (userCount === 0 ? 'admin' : 'user');
 
-      await tx.insert(users).values({
+      db.insert(users).values({
         id,
         username: input.username,
         role,
@@ -71,10 +73,12 @@ export class AuthService {
         shamirThreshold: 3,
         createdAt: now,
         updatedAt: now,
-      });
+      }).run();
 
       return { userId: id, username: input.username, role };
     });
+
+    const result = registerTx();
 
     console.info('[Auth-Service] register() 完成 | userId=%s | role=%s', result.userId, result.role);
     return { ...result, requires2FA: false };

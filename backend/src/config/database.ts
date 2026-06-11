@@ -17,6 +17,15 @@ function ensureDbDir(): void {
 }
 
 let dbInstance: ReturnType<typeof drizzle> | null = null;
+let sqliteInstance: Database.Database | null = null;
+
+export function getSqlite(): Database.Database {
+  if (!sqliteInstance) {
+    // 确保数据库已初始化
+    getDb();
+  }
+  return sqliteInstance!;
+}
 
 export function getDb() {
   if (!dbInstance) {
@@ -113,7 +122,9 @@ export function getDb() {
       console.log('[DB] 迁移: 添加 users.username 列');
     }
     if (!userColumnNames.includes('role')) {
-      sqlite.exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'");
+      sqlite.exec("ALTER TABLE users ADD COLUMN role TEXT DEFAULT 'user'");
+      // 为已有用户设置默认角色
+      sqlite.exec("UPDATE users SET role = 'user' WHERE role IS NULL");
       // 第一个用户自动设为管理员
       sqlite.exec("UPDATE users SET role = 'admin' WHERE id = (SELECT id FROM users ORDER BY created_at ASC LIMIT 1)");
       console.log('[DB] 迁移: 添加 users.role 列');
@@ -133,13 +144,15 @@ export function getDb() {
     }
 
     dbInstance = drizzle(sqlite, { schema });
+    sqliteInstance = sqlite;
   }
   return dbInstance;
 }
 
 export function closeDb(): void {
-  if (dbInstance) {
-    // Drizzle doesn't expose close directly, but we can get the sqlite instance
-    dbInstance = null;
+  if (sqliteInstance) {
+    sqliteInstance.close();
+    sqliteInstance = null;
   }
+  dbInstance = null;
 }
