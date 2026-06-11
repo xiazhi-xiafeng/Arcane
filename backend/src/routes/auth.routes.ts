@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { register, login, refresh, getMe } from '../controllers/auth.controller.js';
+import { register, login, refresh, getMe, listUsers, updateUserRole, deleteUser } from '../controllers/auth.controller.js';
 import { authMiddleware } from '../middleware/auth.js';
 
 export const authRouter = Router();
@@ -7,4 +7,11 @@ export const authRouter = Router();
 authRouter.post('/register', register);
 authRouter.post('/login', login);
 authRouter.post('/refresh', refresh);
-authRouter.get('/me', authMiddleware, getMe);
+
+// 以下路由需要 JWT 认证
+authRouter.use(authMiddleware);
+
+authRouter.get('/me', getMe);
+authRouter.get('/users', listUsers);
+authRouter.put('/users/role', updateUserRole);
+authRouter.delete('/users/:userId', deleteUser);

@@ -9,48 +9,49 @@ import { authApi } from '../services/api';
 import { useAuthStore } from '../stores/authStore';
 
 export function LoginPage() {
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const [userId, setUserId] = useState('');
-  const { setTokens, setUserId: storeSetUserId, setRequires2FA, setMasterPassword, userId: storedUserId } = useAuthStore();
+  const { setTokens, setUserId, setUsername: storeSetUsername, setRole, setRequires2FA, setMasterPassword, username: storedUsername } = useAuthStore();
   const navigate = useNavigate();
 
-  // 初始化时使用存储的 userId
+  // 初始化时使用存储的用户名
   useEffect(() => {
-    if (storedUserId) {
-      setUserId(storedUserId);
+    if (storedUsername) {
+      setUsername(storedUsername);
     }
-  }, [storedUserId]);
+  }, [storedUsername]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setLoading(true);
 
-    console.info('[LoginPage] handleSubmit() | userId=%s | 密码长度=%d', userId, password.length);
     try {
-      const { data } = await authApi.login(password, userId || undefined);
-      console.info('[LoginPage] 登录响应 | requires2FA=%s | hasUserId=%s',
-        !!data.data.requires2FA, !!data.data.userId);
-      if (data.data.requires2FA) {
+      const { data } = await authApi.login(username, password);
+      const responseData = data.data;
+
+      if (responseData.requires2FA) {
         setRequires2FA(true);
-        storeSetUserId(data.data.userId);
-        setMasterPassword(password); // 保留主密码用于 2FA 验证后重新登录
+        setUserId(responseData.userId);
+        storeSetUsername(responseData.username);
+        setRole(responseData.role);
+        setMasterPassword(password);
         navigate('/2fa');
         return;
       }
-      setTokens(data.data.accessToken, data.data.refreshToken);
-      storeSetUserId(data.data.userId);
+
+      setTokens(responseData.accessToken, responseData.refreshToken);
+      setUserId(responseData.userId);
+      storeSetUsername(responseData.username);
+      setRole(responseData.role);
       setMasterPassword(password);
-      console.info('[LoginPage] 登录成功, 跳转 /vault');
       navigate('/vault');
     } catch (err: unknown) {
       const axiosErr = err as { response?: { data?: { error?: { message?: string } } } };
-      const errMsg = axiosErr.response?.data?.error?.message || 'Login failed';
-      console.error('[LoginPage] 登录失败 | error=%s', errMsg);
-      setError(errMsg);
+      setError(axiosErr.response?.data?.error?.message || '登录失败');
     } finally {
       setLoading(false);
     }
@@ -84,21 +85,20 @@ export function LoginPage() {
               Arcane
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-              输入主密码解锁你的密码保险库
+              输入用户名和主密码解锁你的密码保险库
             </Typography>
           </Box>
 
           {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
           <form onSubmit={handleSubmit}>
-            {/* 用户 ID 输入 */}
             <TextField
               fullWidth
-              label="用户 ID（可选，多用户时填写）"
-              value={userId}
-              onChange={(e) => setUserId(e.target.value)}
-              autoComplete="off"
-              size="small"
+              label="用户名"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              autoComplete="username"
+              autoFocus
               sx={{ mb: 2 }}
               InputProps={{
                 startAdornment: (
@@ -107,7 +107,6 @@ export function LoginPage() {
                   </InputAdornment>
                 ),
               }}
-              helperText="留空则使用上次登录的用户"
             />
 
             <TextField
@@ -116,8 +115,7 @@ export function LoginPage() {
               type={showPassword ? 'text' : 'password'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              autoComplete="off"
-              autoFocus
+              autoComplete="current-password"
               sx={{ mb: 2.5 }}
               InputProps={{
                 endAdornment: (
@@ -135,7 +133,7 @@ export function LoginPage() {
               type="submit"
               variant="contained"
               size="large"
-              disabled={loading || password.length < 12}
+              disabled={loading || !username || password.length < 12}
               sx={{ py: 1.4, borderRadius: 2, textTransform: 'none', fontSize: 16 }}
             >
               {loading ? <CircularProgress size={24} color="inherit" /> : '解锁保险库'}

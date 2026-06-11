@@ -1,15 +1,17 @@
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import {
   AppBar, Toolbar, Typography, Container, Box, IconButton, Tooltip,
-  Button,
+  Button, Chip,
 } from '@mui/material';
-import { VpnKey, Settings, Shield, Logout } from '@mui/icons-material';
+import { VpnKey, Settings, Shield, Logout, Person } from '@mui/icons-material';
 import { useAuthStore } from '../../stores/authStore';
 
 export function Layout() {
   const navigate = useNavigate();
   const location = useLocation();
   const logout = useAuthStore((s) => s.logout);
+  const username = useAuthStore((s) => s.username);
+  const role = useAuthStore((s) => s.role);
 
   const handleLogout = () => {
     logout();
@@ -27,9 +29,20 @@ export function Layout() {
       <AppBar position="static" elevation={1} sx={{ backgroundColor: '#1a237e' }}>
         <Toolbar>
           <VpnKey sx={{ mr: 1.5 }} />
-          <Typography variant="h6" component="div" sx={{ fontWeight: 700, flexGrow: 1 }}>
+          <Typography variant="h6" component="div" sx={{ fontWeight: 700 }}>
             Arcane
           </Typography>
+
+          {/* 当前用户 */}
+          <Box sx={{ display: 'flex', alignItems: 'center', ml: 2, mr: 'auto' }}>
+            <Person sx={{ fontSize: 18, mr: 0.5, opacity: 0.8 }} />
+            <Typography variant="body2" sx={{ opacity: 0.9 }}>
+              {username}
+            </Typography>
+            {role === 'admin' && (
+              <Chip label="管理员" size="small" sx={{ ml: 1, height: 20, fontSize: 11, bgcolor: 'rgba(255,255,255,0.2)', color: 'white' }} />
+            )}
+          </Box>
 
           {navItems.map((item) => {
             const isActive = location.pathname.startsWith(item.path);

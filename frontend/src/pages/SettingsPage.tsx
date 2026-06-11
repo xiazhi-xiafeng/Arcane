@@ -3,20 +3,31 @@ import {
   Box, Card, CardContent, Typography, Switch, FormControlLabel,
   Button, TextField, Divider, Alert, Dialog, DialogTitle,
   DialogContent, DialogActions, CircularProgress, Chip, Stack,
-  Tooltip, IconButton,
+  Tooltip, IconButton, Table, TableBody, TableCell, TableContainer,
+  TableHead, TableRow, Paper, Select, MenuItem, FormControl,
 } from '@mui/material';
 import {
   Shield, Logout, QrCode2, Key, Warning, Person, ContentCopy,
+  AdminPanelSettings, Delete,
 } from '@mui/icons-material';
 import { useAuthStore } from '../stores/authStore';
 import { useNavigate } from 'react-router-dom';
-import { twoFactorApi } from '../services/api';
+import { twoFactorApi, authApi } from '../services/api';
 
 export function SettingsPage() {
   const [clipboardTimeout, setClipboardTimeout] = useState(30);
   const [saved, setSaved] = useState(false);
-  const { logout, userId } = useAuthStore();
+  const { logout, userId, username, role } = useAuthStore();
   const navigate = useNavigate();
+
+  // 用户管理（管理员）
+  const [userList, setUserList] = useState<Array<{
+    id: string; username: string; role: string;
+    twoFactorEnabled: boolean; createdAt: string; lastLoginAt: string | null;
+  }>>([]);
+  const [userListLoading, setUserListLoading] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; username: string } | null>(null);
 
   // 2FA 状态
   const [twoFactorEnabled, setTwoFactorEnabled] = useState(false);
@@ -56,7 +67,46 @@ export function SettingsPage() {
         setTwoFactorLoading(false);
       }
     })();
-  }, []);
+
+    // 管理员加载用户列表
+    if (role === 'admin') {
+      loadUserList();
+    }
+  }, [role]);
+
+  const loadUserList = async () => {
+    setUserListLoading(true);
+    try {
+      const { data } = await authApi.listUsers();
+      const result = (data as { success: boolean; data: typeof userList }).data;
+      setUserList(result);
+    } catch {
+      // 忽略
+    } finally {
+      setUserListLoading(false);
+    }
+  };
+
+  const handleRoleChange = async (targetUserId: string, newRole: 'admin' | 'user') => {
+    try {
+      await authApi.updateUserRole(targetUserId, newRole);
+      await loadUserList();
+    } catch {
+      // 忽略
+    }
+  };
+
+  const handleDeleteUser = async () => {
+    if (!deleteTarget) return;
+    try {
+      await authApi.deleteUser(deleteTarget.id);
+      setDeleteConfirmOpen(false);
+      setDeleteTarget(null);
+      await loadUserList();
+    } catch {
+      // 忽略
+    }
+  };
 
   const handleLogout = () => {
     localStorage.removeItem('accessToken');
@@ -180,27 +230,124 @@ export function SettingsPage() {
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
             <Person color="primary" />
             <Typography variant="h6">用户信息</Typography>
+            {role === 'admin' && (
+              <Chip label="管理员" size="small" color="primary" sx={{ ml: 1 }} />
+            )}
           </Box>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          <Box sx={{ display: 'flex', gap: 2, mb: 1 }}>
+            <TextField
+              label="用户名"
+              value={username ?? ''}
+              size="small"
+              InputProps={{ readOnly: true }}
+              sx={{ flex: 1 }}
+            />
             <TextField
               label="用户 ID"
               value={userId ?? ''}
               size="small"
-              fullWidth
               InputProps={{ readOnly: true }}
-              sx={{ fontFamily: 'monospace' }}
+              sx={{ flex: 1, fontFamily: 'monospace' }}
             />
             <Tooltip title="复制用户 ID">
-              <IconButton onClick={handleCopyUserId} size="small">
+              <IconButton onClick={handleCopyUserId} size="small" sx={{ mt: 1 }}>
                 <ContentCopy fontSize="small" />
               </IconButton>
             </Tooltip>
           </Box>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-            登录时需要此用户 ID 来标识你的保险库。多用户环境下请妥善保存。
+          <Typography variant="body2" color="text.secondary">
+            多用户环境下，每个用户有独立的保险库和双因素认证设置。
           </Typography>
         </CardContent>
       </Card>
+
+      {/* 用户管理（管理员） */}
+      {role === 'admin' && (
+        <Card sx={{ borderRadius: 4, mb: 3 }}>
+          <CardContent>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
+              <AdminPanelSettings color="primary" />
+              <Typography variant="h6">用户管理</Typography>
+            </Box>
+            {userListLoading ? (
+              <CircularProgress size={24} />
+            ) : (
+              <TableContainer component={Paper} variant="outlined">
+                <Table size="small">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>用户名</TableCell>
+                      <TableCell>角色</TableCell>
+                      <TableCell>2FA</TableCell>
+                      <TableCell>注册时间</TableCell>
+                      <TableCell>最后登录</TableCell>
+                      <TableCell align="right">操作</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {userList.map((u) => (
+                      <TableRow key={u.id}>
+                        <TableCell>
+                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                            {u.username}
+                            {u.id === userId && (
+                              <Chip label="我" size="small" variant="outlined" />
+                            )}
+                          </Box>
+                        </TableCell>
+                        <TableCell>
+                          {u.id === userId ? (
+                            <Chip label={u.role === 'admin' ? '管理员' : '普通用户'} size="small" />
+                          ) : (
+                            <FormControl size="small" sx={{ minWidth: 100 }}>
+                              <Select
+                                value={u.role}
+                                onChange={(e) => handleRoleChange(u.id, e.target.value as 'admin' | 'user')}
+                              >
+                                <MenuItem value="admin">管理员</MenuItem>
+                                <MenuItem value="user">普通用户</MenuItem>
+                              </Select>
+                            </FormControl>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <Chip
+                            label={u.twoFactorEnabled ? '已启用' : '未启用'}
+                            size="small"
+                            color={u.twoFactorEnabled ? 'success' : 'default'}
+                            variant="outlined"
+                          />
+                        </TableCell>
+                        <TableCell>{new Date(u.createdAt).toLocaleDateString()}</TableCell>
+                        <TableCell>{u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleDateString() : '-'}</TableCell>
+                        <TableCell align="right">
+                          {u.id !== userId && (
+                            <IconButton
+                              size="small"
+                              color="error"
+                              onClick={() => { setDeleteTarget({ id: u.id, username: u.username }); setDeleteConfirmOpen(true); }}
+                            >
+                              <Delete fontSize="small" />
+                            </IconButton>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            )}
+            <Button
+              variant="outlined"
+              size="small"
+              onClick={loadUserList}
+              sx={{ mt: 1, textTransform: 'none' }}
+            >
+              刷新
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       {/* 安全设置 */}
       <Card sx={{ borderRadius: 4, mb: 3 }}>
@@ -448,6 +595,27 @@ export function SettingsPage() {
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setBackupDialogOpen(false)} sx={{ textTransform: 'none' }}>关闭</Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* 删除用户确认对话框 */}
+      <Dialog open={deleteConfirmOpen} onClose={() => setDeleteConfirmOpen(false)} maxWidth="xs" fullWidth>
+        <DialogTitle>确认删除用户</DialogTitle>
+        <DialogContent>
+          <Alert severity="warning" sx={{ mb: 2 }}>
+            确定要删除用户 "{deleteTarget?.username}" 吗？该用户的所有密码数据将被永久删除，此操作不可撤销。
+          </Alert>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDeleteConfirmOpen(false)} sx={{ textTransform: 'none' }}>取消</Button>
+          <Button
+            variant="contained"
+            color="error"
+            onClick={handleDeleteUser}
+            sx={{ textTransform: 'none' }}
+          >
+            确认删除
+          </Button>
         </DialogActions>
       </Dialog>
     </Box>

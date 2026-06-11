@@ -44,16 +44,24 @@ export default api;
 
 // Auth API
 export const authApi = {
-  register: (masterPassword: string, hint?: string) =>
-    api.post('/auth/register', { masterPassword, masterPasswordHint: hint }),
+  register: (username: string, masterPassword: string, hint?: string) =>
+    api.post('/auth/register', { username, masterPassword, masterPasswordHint: hint }),
 
-  login: (masterPassword: string, userId?: string) =>
-    api.post('/auth/login', { masterPassword, userId }),
+  login: (username: string, masterPassword: string) =>
+    api.post('/auth/login', { username, masterPassword }),
 
   refresh: (refreshToken: string) =>
     api.post('/auth/refresh', { refreshToken }),
 
   getMe: () => api.get('/auth/me'),
+
+  listUsers: () => api.get('/auth/users'),
+
+  updateUserRole: (userId: string, role: 'admin' | 'user') =>
+    api.put('/auth/users/role', { userId, role }),
+
+  deleteUser: (userId: string) =>
+    api.delete(`/auth/users/${userId}`),
 };
 
 // Vault API

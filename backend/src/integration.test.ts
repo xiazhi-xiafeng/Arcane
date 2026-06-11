@@ -13,6 +13,7 @@ beforeAll(() => {
 describe('Auth 集成测试', () => {
   it('注册新用户', async () => {
     const result = await authService.register({
+      username: 'testuser1',
       masterPassword: 'TestPassword123!@',
       passwordHint: 'test hint',
     });
@@ -20,28 +21,31 @@ describe('Auth 集成测试', () => {
     expect(result.userId).toBeDefined();
     expect(result.userId.length).toBeGreaterThan(0);
     expect(result.requires2FA).toBe(false);
+    expect(result.username).toBe('testuser1');
   });
 
   it('注册后可登录', async () => {
     const reg = await authService.register({
+      username: 'logintest1',
       masterPassword: 'LoginTest123!@',
     });
 
-    const login = await authService.login(reg.userId, 'LoginTest123!@');
+    const login = await authService.login('logintest1', 'LoginTest123!@');
     expect(login.userId).toBe(reg.userId);
     expect(login.requires2FA).toBe(false);
   });
 
   it('错误密码登录失败', async () => {
-    const reg = await authService.register({
+    await authService.register({
+      username: 'wrongpwdtest1',
       masterPassword: 'WrongPwdTest123!@',
     });
 
-    await expect(authService.login(reg.userId, 'WrongPassword!@')).rejects.toThrow('AUTH_INVALID_PASSWORD');
+    await expect(authService.login('wrongpwdtest1', 'WrongPassword!@')).rejects.toThrow('AUTH_INVALID_PASSWORD');
   });
 
   it('不存在的用户登录失败', async () => {
-    await expect(authService.login('nonexistent-user-id', 'AnyPassword123!@')).rejects.toThrow('AUTH_INVALID_PASSWORD');
+    await expect(authService.login('nonexistent-user', 'AnyPassword123!@')).rejects.toThrow('AUTH_INVALID_PASSWORD');
   });
 });
 
@@ -50,7 +54,7 @@ describe('Vault 集成测试', () => {
   let userId: string;
 
   beforeAll(async () => {
-    const reg = await authService.register({ masterPassword });
+    const reg = await authService.register({ username: 'vaulttest1', masterPassword });
     userId = reg.userId;
   });
 
@@ -157,7 +161,7 @@ describe('Folder 集成测试', () => {
   let userId: string;
 
   beforeAll(async () => {
-    const reg = await authService.register({ masterPassword: 'FolderTest123!@' });
+    const reg = await authService.register({ username: 'foldertest1', masterPassword: 'FolderTest123!@' });
     userId = reg.userId;
   });
 
@@ -192,7 +196,7 @@ describe('Audit 集成测试', () => {
   let userId: string;
 
   beforeAll(async () => {
-    const reg = await authService.register({ masterPassword: 'AuditTest123!@' });
+    const reg = await authService.register({ username: 'audittest1', masterPassword: 'AuditTest123!@' });
     userId = reg.userId;
   });
 

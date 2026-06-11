@@ -3,24 +3,38 @@ import { authService } from '../services/auth.service.js';
 import { auditService } from '../services/audit.service.js';
 import { generateTokenPair, verifyRefreshToken } from '../config/jwt.js';
 import { getClientIp, getUserAgent } from '../utils/request.js';
-import { getDb } from '../config/database.js';
-import { users } from '../models/schema.js';
-import { desc } from 'drizzle-orm';
 import type { AuthRequest } from '../middleware/auth.js';
 
 export async function register(req: Request, res: Response): Promise<void> {
   try {
-    const { masterPassword, masterPasswordHint } = req.body;
+    const { username, masterPassword, masterPasswordHint } = req.body;
 
-    if (!masterPassword || masterPassword.length < 12) {
+    if (!username || username.length < 2) {
       res.status(400).json({
         success: false,
-        error: { code: 'VALIDATION_ERROR', message: 'Master password must be at least 12 characters' },
+        error: { code: 'VALIDATION_ERROR', message: '用户名至少需要2个字符' },
       });
       return;
     }
 
-    const result = await authService.register({ masterPassword, passwordHint: masterPasswordHint });
+    if (!masterPassword || masterPassword.length < 12) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: '主密码至少需要12个字符' },
+      });
+      return;
+    }
+
+    // 第一个注册的用户自动成为管理员
+    const existingUsers = await authService.listUsers();
+    const role: 'admin' | 'user' = existingUsers.length === 0 ? 'admin' : 'user';
+
+    const result = await authService.register({
+      username,
+      masterPassword,
+      passwordHint: masterPasswordHint,
+      role,
+    });
     const tokens = generateTokenPair(result.userId);
 
     await auditService.log(result.userId, 'REGISTER', {
@@ -30,10 +44,23 @@ export async function register(req: Request, res: Response): Promise<void> {
 
     res.status(201).json({
       success: true,
-      data: { userId: result.userId, ...tokens },
+      data: {
+        userId: result.userId,
+        username: result.username,
+        role: result.role,
+        ...tokens,
+      },
     });
   } catch (err) {
-    console.error('Registration error:', err instanceof Error ? err.message : 'Unknown error');
+    const message = err instanceof Error ? err.message : 'Unknown error';
+    if (message === 'AUTH_USERNAME_EXISTS') {
+      res.status(409).json({
+        success: false,
+        error: { code: 'USERNAME_EXISTS', message: '用户名已被占用' },
+      });
+      return;
+    }
+    console.error('Registration error:', message);
     res.status(500).json({
       success: false,
       error: { code: 'INTERNAL_ERROR', message: 'Registration failed' },
@@ -43,39 +70,37 @@ export async function register(req: Request, res: Response): Promise<void> {
 
 export async function login(req: Request, res: Response): Promise<void> {
   try {
-    const { userId, masterPassword } = req.body;
+    const { username, masterPassword } = req.body;
 
-    if (!masterPassword) {
+    if (!username) {
       res.status(400).json({
         success: false,
-        error: { code: 'VALIDATION_ERROR', message: 'Master password is required' },
+        error: { code: 'VALIDATION_ERROR', message: '请输入用户名' },
       });
       return;
     }
 
-    // 如果没有提供 userId，尝试单用户模式（查找最新注册的用户）
-    let resolvedUserId = userId;
-    if (!resolvedUserId) {
-      const db = getDb();
-      const rows = await db.select({ id: users.id }).from(users).orderBy(desc(users.createdAt)).limit(1);
-      if (rows.length === 0) {
-        res.status(401).json({
-          success: false,
-          error: { code: 'AUTH_NO_USER', message: 'No vault found. Please create one first.' },
-        });
-        return;
-      }
-      resolvedUserId = rows[0].id;
+    if (!masterPassword) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: '请输入主密码' },
+      });
+      return;
     }
 
-    console.info(`[AuthController] Login request received, userId: ${resolvedUserId}`);
+    console.info('[AuthController] Login request for user: %s', username);
 
-    const result = await authService.login(resolvedUserId, masterPassword);
+    const result = await authService.login(username, masterPassword);
 
     if (result.requires2FA) {
       res.json({
         success: true,
-        data: { userId: result.userId, requires2FA: true },
+        data: {
+          userId: result.userId,
+          username: result.username,
+          role: result.role,
+          requires2FA: true,
+        },
       });
       return;
     }
@@ -89,20 +114,24 @@ export async function login(req: Request, res: Response): Promise<void> {
 
     res.json({
       success: true,
-      data: { userId: result.userId, ...tokens },
+      data: {
+        userId: result.userId,
+        username: result.username,
+        role: result.role,
+        ...tokens,
+      },
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Login failed';
     if (message === 'AUTH_INVALID_PASSWORD') {
-      // 记录登录失败
-      await auditService.log(req.body.userId ?? 'unknown', 'LOGIN_FAILED', {
+      await auditService.log(req.body.username ?? 'unknown', 'LOGIN_FAILED', {
         ipAddress: getClientIp(req),
         userAgent: getUserAgent(req),
       }).catch(() => {});
 
       res.status(401).json({
         success: false,
-        error: { code: 'AUTH_INVALID_PASSWORD', message: 'Invalid master password' },
+        error: { code: 'AUTH_INVALID_PASSWORD', message: '用户名或主密码错误' },
       });
       return;
     }
@@ -137,8 +166,116 @@ export async function refresh(req: Request, res: Response): Promise<void> {
 }
 
 export async function getMe(req: AuthRequest, res: Response): Promise<void> {
-  res.json({
-    success: true,
-    data: { userId: req.userId },
-  });
+  try {
+    const userInfo = await authService.getUserById(req.userId!);
+    if (!userInfo) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'NOT_FOUND', message: 'User not found' },
+      });
+      return;
+    }
+    res.json({
+      success: true,
+      data: userInfo,
+    });
+  } catch {
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: 'Failed to get user info' },
+    });
+  }
+}
+
+/** 列出所有用户（管理员） */
+export async function listUsers(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const userInfo = await authService.getUserById(req.userId!);
+    if (!userInfo || userInfo.role !== 'admin') {
+      res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: '需要管理员权限' },
+      });
+      return;
+    }
+    const users = await authService.listUsers();
+    res.json({ success: true, data: users });
+  } catch {
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: 'Failed to list users' },
+    });
+  }
+}
+
+/** 修改用户角色（管理员） */
+export async function updateUserRole(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const { userId: targetUserId, role } = req.body;
+    if (!targetUserId || !role || !['admin', 'user'].includes(role)) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: '参数无效' },
+      });
+      return;
+    }
+    await authService.updateUserRole(req.userId!, targetUserId, role as 'admin' | 'user');
+    res.json({ success: true });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Failed';
+    if (message === 'AUTH_FORBIDDEN') {
+      res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: '需要管理员权限' },
+      });
+      return;
+    }
+    if (message === 'AUTH_CANNOT_MODIFY_SELF') {
+      res.status(400).json({
+        success: false,
+        error: { code: 'BAD_REQUEST', message: '不能修改自己的角色' },
+      });
+      return;
+    }
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: 'Failed to update role' },
+    });
+  }
+}
+
+/** 删除用户（管理员） */
+export async function deleteUser(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const targetUserId = req.params.userId as string;
+    if (!targetUserId) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: '缺少用户 ID' },
+      });
+      return;
+    }
+    await authService.deleteUser(req.userId!, targetUserId);
+    res.json({ success: true });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Failed';
+    if (message === 'AUTH_FORBIDDEN') {
+      res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: '需要管理员权限' },
+      });
+      return;
+    }
+    if (message === 'AUTH_CANNOT_DELETE_SELF') {
+      res.status(400).json({
+        success: false,
+        error: { code: 'BAD_REQUEST', message: '不能删除自己' },
+      });
+      return;
+    }
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: 'Failed to delete user' },
+    });
+  }
 }

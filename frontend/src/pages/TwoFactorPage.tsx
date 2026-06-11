@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Box, Card, CardContent, TextField, Button, Typography,
@@ -12,8 +12,15 @@ export function TwoFactorPage() {
   const [token, setToken] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const { userId, setTokens, setRequires2FA } = useAuthStore();
+  const { userId, setTokens, setRequires2FA, setUsername, setRole } = useAuthStore();
   const navigate = useNavigate();
+
+  // userId 为 null 时跳转回登录页
+  useEffect(() => {
+    if (!userId) {
+      navigate('/login', { replace: true });
+    }
+  }, [userId, navigate]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -22,11 +29,17 @@ export function TwoFactorPage() {
     setLoading(true);
 
     try {
+      if (!userId) {
+        navigate('/login', { replace: true });
+        return;
+      }
       // 使用 2FA 登录验证端点（不需要 JWT）
-      const { data } = await twoFactorApi.verifyLogin(userId!, token);
-      const result = (data as { success: boolean; data: { accessToken: string; refreshToken: string } }).data;
+      const { data } = await twoFactorApi.verifyLogin(userId, token);
+      const result = (data as { success: boolean; data: { accessToken: string; refreshToken: string; username: string; role: string } }).data;
 
       setTokens(result.accessToken, result.refreshToken);
+      setUsername(result.username);
+      setRole(result.role);
       setRequires2FA(false);
       navigate('/vault');
     } catch (err) {

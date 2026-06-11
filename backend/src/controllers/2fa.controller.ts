@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express';
 import { twoFactorService } from '../services/2fa.service.js';
+import { authService } from '../services/auth.service.js';
 import { generateTokenPair } from '../config/jwt.js';
 import { auditService } from '../services/audit.service.js';
 import { getClientIp, getUserAgent } from '../utils/request.js';
@@ -191,6 +192,9 @@ export async function verify2FALogin(req: Request, res: Response): Promise<void>
     // 2FA 验证通过，生成 JWT token
     const tokens = generateTokenPair(userId);
 
+    // 获取用户信息
+    const userInfo = await authService.getUserById(userId);
+
     await auditService.log(userId, '2FA_LOGIN', {
       ipAddress: getClientIp(req),
       userAgent: getUserAgent(req),
@@ -200,6 +204,8 @@ export async function verify2FALogin(req: Request, res: Response): Promise<void>
       success: true,
       data: {
         ...tokens,
+        username: userInfo?.username ?? '',
+        role: userInfo?.role ?? 'user',
         verifiedWithBackup: result.verifiedWithBackup ?? false,
       },
     });

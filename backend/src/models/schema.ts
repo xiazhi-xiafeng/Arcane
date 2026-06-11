@@ -3,6 +3,8 @@ import { sqliteTable, text, integer } from 'drizzle-orm/sqlite-core';
 // 用户表
 export const users = sqliteTable('users', {
   id: text('id').primaryKey(),
+  username: text('username').notNull().unique(),
+  role: text('role', { enum: ['admin', 'user'] }).notNull().default('user'),
   masterPasswordHash: text('master_password_hash').notNull(),
   masterPasswordSalt: text('master_password_salt').notNull(),
   passwordHint: text('password_hint'),
