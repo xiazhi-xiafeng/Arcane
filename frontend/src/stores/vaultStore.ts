@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { folderApi, tagApi, vaultApi } from '../services/api';
-import { getErrorMessage } from '../utils/error.js';
+import { getErrorMessage } from '../utils/error';
 
 export interface FolderData {
   id: string;

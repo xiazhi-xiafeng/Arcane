@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { orgApi } from '../services/api';
-import { getErrorMessage } from '../utils/error.js';
+import { getErrorMessage } from '../utils/error';
 
 export interface OrgData {
   id: string;
