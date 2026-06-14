@@ -140,13 +140,15 @@ export function VaultPage() {
   }, [selectedFolderId, selectedTag, selectedVaultId, refreshItems, unlocked]);
 
   // 当前视图中密码项使用的 folderId 集合
+  // undefined = 个人视图（显示全部文件夹），Set = 组织密码库视图（只显示匹配的文件夹）
   const activeFolderIds = useMemo(() => {
+    if (!selectedVaultId) return undefined; // 个人视图，不过滤文件夹
     const ids = new Set<string>();
     for (const item of items) {
       if (item.folderId) ids.add(item.folderId);
     }
     return ids;
-  }, [items]);
+  }, [items, selectedVaultId]);
 
   // 前端搜索和标签过滤
   const filteredItems = useMemo(() => {

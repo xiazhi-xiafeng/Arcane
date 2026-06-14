@@ -13,7 +13,7 @@ import { useVaultStore, type FolderData } from '../../stores/vaultStore';
 
 interface FolderSidebarProps {
   totalCount?: number;
-  /** 当前视图中密码项使用的 folderId 集合，为空则显示全部文件夹 */
+  /** 当前视图中密码项使用的 folderId 集合。undefined 表示显示全部，空 Set 表示不显示任何文件夹 */
   activeFolderIds?: Set<string>;
 }
 
@@ -29,8 +29,10 @@ export function FolderSidebar({ totalCount, activeFolderIds }: FolderSidebarProp
   const [expanded, setExpanded] = useState(true);
 
   // 根据 activeFolderIds 过滤文件夹
+  // undefined = 显示全部（个人视图），空 Set = 不显示文件夹（组织视图但无匹配项）
   const visibleFolders = useMemo(() => {
-    if (!activeFolderIds || activeFolderIds.size === 0) return folders;
+    if (activeFolderIds === undefined) return folders;
+    if (activeFolderIds.size === 0) return [];
     return folders.filter((f) => activeFolderIds.has(f.id));
   }, [folders, activeFolderIds]);
 

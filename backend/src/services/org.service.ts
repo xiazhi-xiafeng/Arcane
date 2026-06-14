@@ -2,19 +2,7 @@ import { getDb } from '../config/database.js';
 import { organizations, orgMembers, vaults, vaultPermissions, users } from '../models/schema.js';
 import { eq, and, sql, isNull } from 'drizzle-orm';
 import { generateId } from '../config/jwt.js';
-import { randomBytes, createCipheriv } from 'node:crypto';
-
-// 服务器端 vault key 加密密钥（与 vault.service.ts 保持一致）
-const VAULT_KEY_ENCRYPTION_KEY = process.env.VAULT_KEY_ENCRYPTION_KEY || '0000000000000000000000000000000000000000000000000000000000000000';
-
-function encryptVaultKeyWithServerKey(vaultKey: string): string {
-  const key = Buffer.from(VAULT_KEY_ENCRYPTION_KEY, 'hex');
-  const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', key, iv);
-  const encrypted = Buffer.concat([cipher.update(vaultKey, 'utf8'), cipher.final()]);
-  const authTag = cipher.getAuthTag();
-  return `${iv.toString('base64')}:${authTag.toString('base64')}:${encrypted.toString('base64')}`;
-}
+import { generateVaultKey, encryptVaultKey } from '../crypto/index.js';
 
 // ===== 类型定义 =====
 
@@ -349,9 +337,9 @@ export class OrgService {
     }
 
     // 生成 vault key 并用服务器密钥加密
-    const vaultKey = randomBytes(32).toString('base64');
-    const vaultKeyEncrypted = encryptVaultKeyWithServerKey(vaultKey);
-    console.info('[OrgService] createVault: 已生成并加密 vault key');
+    const vaultKey = generateVaultKey();
+    const vaultKeyEncrypted = encryptVaultKey(vaultKey);
+    console.info('[OrgService] createVault: 已生成并加密 vault key | keyLen=%d', vaultKey.length);
 
     db.insert(vaults).values({
       id,

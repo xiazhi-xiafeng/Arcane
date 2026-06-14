@@ -2,27 +2,8 @@ import { getDb } from '../config/database.js';
 import { vaultItems, folders, vaults, vaultPermissions, orgMembers } from '../models/schema.js';
 import { eq, and, isNull, sql, desc, or } from 'drizzle-orm';
 import { generateId } from '../config/jwt.js';
-import { encryptPipeline, decryptPipeline } from '../crypto/index.js';
+import { encryptPipeline, decryptPipeline, decryptVaultKey, generateVaultKey, encryptVaultKey } from '../crypto/index.js';
 import type { EncryptedPacket } from '../crypto/index.js';
-import { createDecipheriv } from 'node:crypto';
-
-// 服务器端 vault key 加密密钥（从环境变量读取，32 字节 hex）
-const VAULT_KEY_ENCRYPTION_KEY = process.env.VAULT_KEY_ENCRYPTION_KEY || '0000000000000000000000000000000000000000000000000000000000000000';
-
-/**
- * 使用服务器密钥解密 vault key
- */
-function decryptVaultKeyWithServerKey(encrypted: string): string {
-  const key = Buffer.from(VAULT_KEY_ENCRYPTION_KEY, 'hex');
-  const [ivB64, authTagB64, ciphertextB64] = encrypted.split(':');
-  const iv = Buffer.from(ivB64, 'base64');
-  const authTag = Buffer.from(authTagB64, 'base64');
-  const ciphertext = Buffer.from(ciphertextB64, 'base64');
-  const decipher = createDecipheriv('aes-256-gcm', key, iv);
-  decipher.setAuthTag(authTag);
-  const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
-  return decrypted.toString('utf8');
-}
 
 export interface CreateVaultItemInput {
   title: string;
@@ -84,7 +65,7 @@ export class VaultService {
 
   /**
    * 获取密码库的 vault key（使用服务器密钥解密）
-   * vault key 使用服务器端密钥加密存储在 vaults.vaultKeyEncrypted 中
+   * 如果 vault 没有 vaultKeyEncrypted，自动生成并保存
    */
   private async getVaultKey(vaultId: string): Promise<string> {
     const db = getDb();
@@ -92,19 +73,31 @@ export class VaultService {
     const vault = db.select({ vaultKeyEncrypted: vaults.vaultKeyEncrypted })
       .from(vaults).where(eq(vaults.id, vaultId)).limit(1).get();
 
-    if (vault?.vaultKeyEncrypted) {
+    if (!vault) {
+      throw new Error('VAULT_NOT_FOUND');
+    }
+
+    if (vault.vaultKeyEncrypted) {
       try {
-        const vaultKey = decryptVaultKeyWithServerKey(vault.vaultKeyEncrypted);
-        console.info('[Vault-Service] getVaultKey: 解密成功 | vaultId=%s', vaultId);
+        const vaultKey = decryptVaultKey(vault.vaultKeyEncrypted);
+        console.info('[Vault-Service] getVaultKey: 解密成功 | vaultId=%s | keyLen=%d', vaultId, vaultKey.length);
         return vaultKey;
       } catch (err) {
-        console.warn('[Vault-Service] getVaultKey: 解密失败 | vaultId=%s | error=%s', vaultId, err instanceof Error ? err.message : String(err));
+        console.error('[Vault-Service] getVaultKey: 解密失败 | vaultId=%s | error=%s', vaultId, err instanceof Error ? err.message : String(err));
+        throw new Error('VAULT_KEY_DECRYPT_FAILED');
       }
     }
 
-    // 没有 vault key，回退到使用 masterPassword 直接解密（兼容旧数据）
-    console.info('[Vault-Service] getVaultKey: 无加密 vault key，回退到 masterPassword | vaultId=%s', vaultId);
-    return '';
+    // 没有 vault key（旧 vault），自动生成并保存
+    console.info('[Vault-Service] getVaultKey: vault 无加密 key，自动生成 | vaultId=%s', vaultId);
+    const newVaultKey = generateVaultKey();
+    const vaultKeyEncrypted = encryptVaultKey(newVaultKey);
+    db.update(vaults)
+      .set({ vaultKeyEncrypted })
+      .where(eq(vaults.id, vaultId))
+      .run();
+    console.info('[Vault-Service] getVaultKey: 已为 vault 生成并保存 vault key | vaultId=%s', vaultId);
+    return newVaultKey;
   }
 
   /**
@@ -261,42 +254,76 @@ export class VaultService {
       const decryptedItems: VaultItemOutput[] = [];
       for (const row of paged) {
         try {
-          // 确定解密密钥：有 vaultId 的项用 vault key，否则用 masterPassword
-          const decryptionKey = (row.vaultId && vaultKey) ? vaultKey : options.masterPassword;
-
-          const titlePacket = this.unpackEncrypted(row.title);
-          const shards = titlePacket.shamirShards.slice(0, 3);
-          const title = await decryptPipeline(titlePacket, decryptionKey, shards);
-
-          const passPacket = this.unpackEncrypted(row.password);
-          const passShards = passPacket.shamirShards.slice(0, 3);
-          const password = await decryptPipeline(passPacket, decryptionKey, passShards);
-
-          let username: string | undefined;
-          if (row.username) {
-            const packet = this.unpackEncrypted(row.username);
-            username = await decryptPipeline(packet, decryptionKey, packet.shamirShards.slice(0, 3));
+          // 确定解密密钥：
+          // 1. 有 vaultId 的项优先用 vault key
+          // 2. 如果 vault key 解密失败，回退到 masterPassword（兼容旧项）
+          let decryptionKey = options.masterPassword;
+          let usedVaultKey = false;
+          if (row.vaultId && vaultKey) {
+            decryptionKey = vaultKey;
+            usedVaultKey = true;
           }
 
-          let url: string | undefined;
-          if (row.url) {
-            const packet = this.unpackEncrypted(row.url);
-            url = await decryptPipeline(packet, decryptionKey, packet.shamirShards.slice(0, 3));
-          }
+          const tryDecrypt = async (key: string): Promise<{
+            title: string; password: string; username?: string; url?: string; notes?: string;
+          }> => {
+            const titlePacket = this.unpackEncrypted(row.title);
+            const title = await decryptPipeline(titlePacket, key, titlePacket.shamirShards.slice(0, 3));
 
-          let notes: string | undefined;
-          if (row.notes) {
-            const packet = this.unpackEncrypted(row.notes);
-            notes = await decryptPipeline(packet, decryptionKey, packet.shamirShards.slice(0, 3));
+            const passPacket = this.unpackEncrypted(row.password);
+            const password = await decryptPipeline(passPacket, key, passPacket.shamirShards.slice(0, 3));
+
+            let username: string | undefined;
+            if (row.username) {
+              const packet = this.unpackEncrypted(row.username);
+              username = await decryptPipeline(packet, key, packet.shamirShards.slice(0, 3));
+            }
+
+            let url: string | undefined;
+            if (row.url) {
+              const packet = this.unpackEncrypted(row.url);
+              url = await decryptPipeline(packet, key, packet.shamirShards.slice(0, 3));
+            }
+
+            let notes: string | undefined;
+            if (row.notes) {
+              const packet = this.unpackEncrypted(row.notes);
+              notes = await decryptPipeline(packet, key, packet.shamirShards.slice(0, 3));
+            }
+
+            return { title, password, username, url, notes };
+          };
+
+          let decrypted: Awaited<ReturnType<typeof tryDecrypt>>;
+          try {
+            decrypted = await tryDecrypt(decryptionKey);
+          } catch (decryptErr) {
+            // vault key 解密失败，回退到 masterPassword（兼容用 masterPassword 加密的旧项）
+            if (usedVaultKey && options.masterPassword) {
+              console.info('[Vault-Service] list() vault key 解密失败，回退 masterPassword | itemId=%s', row.id);
+              try {
+                decrypted = await tryDecrypt(options.masterPassword);
+                // 旧项用 masterPassword 解密成功，标记需要重新加密
+                console.info('[Vault-Service] list() masterPassword 解密成功，将用 vault key 重新加密 | itemId=%s', row.id);
+                // 后台异步重新加密此旧项
+                this.reEncryptItemWithVaultKey(row.id, vaultKey!, decrypted).catch((reEncErr) => {
+                  console.warn('[Vault-Service] list() 重新加密旧项失败 | itemId=%s | error=%s', row.id, reEncErr instanceof Error ? reEncErr.message : String(reEncErr));
+                });
+              } catch (fallbackErr) {
+                throw decryptErr; // 两种方式都失败，抛出原始错误
+              }
+            } else {
+              throw decryptErr;
+            }
           }
 
           decryptedItems.push({
             id: row.id,
-            title,
-            username,
-            password,
-            url,
-            notes,
+            title: decrypted.title,
+            username: decrypted.username,
+            password: decrypted.password,
+            url: decrypted.url,
+            notes: decrypted.notes,
             tags: this.parseTagsSafely(row.tags, row.id),
             folderId: row.folderId ?? null,
             vaultId: row.vaultId ?? null,
@@ -1161,6 +1188,52 @@ export class VaultService {
   /** 从 JSON 字符串反序列化 EncryptedPacket */
   private unpackEncrypted(packed: string): EncryptedPacket {
     return JSON.parse(packed) as EncryptedPacket;
+  }
+
+  /**
+   * 将旧项（用 masterPassword 加密的）重新用 vault key 加密
+   * 接收已解密的明文字段，用 vault key 重新加密后更新数据库
+   */
+  private async reEncryptItemWithVaultKey(
+    itemId: string,
+    vaultKey: string,
+    plaintext: { title: string; password: string; username?: string; url?: string; notes?: string },
+  ): Promise<void> {
+    const db = getDb();
+
+    try {
+      const encryptedPassword = await encryptPipeline(plaintext.password, vaultKey);
+      const encryptedTitle = await encryptPipeline(plaintext.title, vaultKey);
+
+      const updates: Record<string, unknown> = {
+        title: this.packEncrypted(encryptedTitle),
+        password: this.packEncrypted(encryptedPassword),
+        salt: encryptedPassword.salt,
+        aesIv: encryptedPassword.aesIv,
+        aesAuthTag: encryptedPassword.aesAuthTag,
+        serpentIv: encryptedPassword.serpentIv,
+        hmacSignature: encryptedPassword.hmacSignature,
+        updatedAt: new Date().toISOString(),
+      };
+
+      if (plaintext.username) {
+        const enc = await encryptPipeline(plaintext.username, vaultKey);
+        updates.username = this.packEncrypted(enc);
+      }
+      if (plaintext.url) {
+        const enc = await encryptPipeline(plaintext.url, vaultKey);
+        updates.url = this.packEncrypted(enc);
+      }
+      if (plaintext.notes) {
+        const enc = await encryptPipeline(plaintext.notes, vaultKey);
+        updates.notes = this.packEncrypted(enc);
+      }
+
+      db.update(vaultItems).set(updates).where(eq(vaultItems.id, itemId)).run();
+      console.info('[Vault-Service] reEncryptItemWithVaultKey: 旧项已用 vault key 重新加密 | itemId=%s', itemId);
+    } catch (err) {
+      console.error('[Vault-Service] reEncryptItemWithVaultKey: 失败 | itemId=%s | error=%s', itemId, err instanceof Error ? err.message : String(err));
+    }
   }
 }
 

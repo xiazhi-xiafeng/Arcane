@@ -5,3 +5,4 @@ export { hmacSign, hmacVerify, deriveHmacKey } from './hmac.js';
 export { splitSecret, combineSecret, hashShards } from './shamir.js';
 export { encryptPipeline, decryptPipeline } from './pipeline.js';
 export type { EncryptedPacket } from './pipeline.js';
+export { generateVaultKey, encryptVaultKey, decryptVaultKey } from './vaultKey.js';

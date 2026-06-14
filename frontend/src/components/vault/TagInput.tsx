@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import {
   Chip, TextField, Autocomplete,
 } from '@mui/material';
@@ -13,6 +13,8 @@ interface TagInputProps {
 export function TagInput({ value, onChange, label = '标签' }: TagInputProps) {
   const { tags: existingTags } = useVaultStore();
   const [inputValue, setInputValue] = useState('');
+  const valueRef = useRef(value);
+  valueRef.current = value;
 
   const handleAdd = (newTags: string[]) => {
     // 去重、去空
@@ -20,6 +22,17 @@ export function TagInput({ value, onChange, label = '标签' }: TagInputProps) {
       .map((t) => t.trim())
       .filter((t) => t.length > 0);
     onChange(clean);
+  };
+
+  // 失焦时自动将输入框中的文本添加为标签
+  const handleBlur = () => {
+    if (inputValue.trim()) {
+      const newTag = inputValue.trim();
+      if (!valueRef.current.includes(newTag)) {
+        handleAdd([...valueRef.current, newTag]);
+      }
+      setInputValue('');
+    }
   };
 
   return (
@@ -32,6 +45,7 @@ export function TagInput({ value, onChange, label = '标签' }: TagInputProps) {
       inputValue={inputValue}
       onInputChange={(_, val) => setInputValue(val)}
       onChange={(_, newValue) => handleAdd(newValue as string[])}
+      onBlur={handleBlur}
       renderTags={(tagValue, getTagProps) =>
         tagValue.map((option, index) => (
           <Chip
