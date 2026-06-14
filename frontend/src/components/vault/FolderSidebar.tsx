@@ -13,11 +13,11 @@ import { useVaultStore, type FolderData } from '../../stores/vaultStore';
 
 interface FolderSidebarProps {
   totalCount?: number;
-  /** 当前视图中密码项使用的 folderId 集合。undefined 表示显示全部，空 Set 表示不显示任何文件夹 */
-  activeFolderIds?: Set<string>;
+  /** 当前密码库 ID。undefined=个人视图（显示 vaultId 为 null 的文件夹），string=组织密码库（显示对应 vaultId 的文件夹） */
+  currentVaultId?: string | null;
 }
 
-export function FolderSidebar({ totalCount, activeFolderIds }: FolderSidebarProps) {
+export function FolderSidebar({ totalCount, currentVaultId }: FolderSidebarProps) {
   const {
     folders, selectedFolderId, foldersLoading,
     setSelectedFolder, createFolder, updateFolder, deleteFolder,
@@ -28,13 +28,13 @@ export function FolderSidebar({ totalCount, activeFolderIds }: FolderSidebarProp
   const [folderName, setFolderName] = useState('');
   const [expanded, setExpanded] = useState(true);
 
-  // 根据 activeFolderIds 过滤文件夹
-  // undefined = 显示全部（个人视图），空 Set = 不显示文件夹（组织视图但无匹配项）
+  // 根据 currentVaultId 过滤文件夹
+  // undefined=显示全部，null=个人文件夹（vaultId 为 null），string=指定密码库的文件夹
   const visibleFolders = useMemo(() => {
-    if (activeFolderIds === undefined) return folders;
-    if (activeFolderIds.size === 0) return [];
-    return folders.filter((f) => activeFolderIds.has(f.id));
-  }, [folders, activeFolderIds]);
+    if (currentVaultId === undefined) return folders;
+    if (currentVaultId === null) return folders.filter((f) => !f.vaultId);
+    return folders.filter((f) => f.vaultId === currentVaultId);
+  }, [folders, currentVaultId]);
 
   const handleOpenCreate = () => {
     setEditingFolder(null);
@@ -53,7 +53,7 @@ export function FolderSidebar({ totalCount, activeFolderIds }: FolderSidebarProp
     if (editingFolder) {
       await updateFolder(editingFolder.id, { name: folderName.trim() });
     } else {
-      await createFolder(folderName.trim());
+      await createFolder(folderName.trim(), currentVaultId ?? undefined);
     }
     setDialogOpen(false);
   };

@@ -222,6 +222,14 @@ export function getDb() {
       console.log('[DB] 迁移: 添加 vault_permissions.encrypted_vault_key 列');
     }
 
+    // 迁移：为 folders 表添加 vault_id 列
+    const foldersColumns = sqlite.prepare("PRAGMA table_info('folders')").all() as Array<{ name: string }>;
+    const foldersColumnNames = foldersColumns.map((c) => c.name);
+    if (!foldersColumnNames.includes('vault_id')) {
+      sqlite.exec('ALTER TABLE folders ADD COLUMN vault_id TEXT REFERENCES vaults(id) ON DELETE CASCADE');
+      console.log('[DB] 迁移: 添加 folders.vault_id 列');
+    }
+
     dbInstance = drizzle(sqlite, { schema });
     sqliteInstance = sqlite;
   }

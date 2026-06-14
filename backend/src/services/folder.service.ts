@@ -7,6 +7,7 @@ export interface FolderInput {
   name: string;
   icon?: string;
   color?: string;
+  vaultId?: string | null;
 }
 
 export interface FolderOutput {
@@ -16,18 +17,33 @@ export interface FolderOutput {
   color: string;
   sortOrder: number;
   itemCount: number;
+  vaultId: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
 export class FolderService {
-  async list(userId: string): Promise<FolderOutput[]> {
-    console.info('[Folder-Service] list() | userId=%s', userId);
+  async list(userId: string, vaultId?: string | null): Promise<FolderOutput[]> {
+    console.info('[Folder-Service] list() | userId=%s | vaultId=%s', userId, vaultId ?? '-');
     const db = getDb();
+
+    // 构建查询条件
+    let whereCondition;
+    if (vaultId === null) {
+      // 查询个人文件夹（vaultId IS NULL）
+      whereCondition = and(eq(folders.userId, userId), isNull(folders.vaultId));
+    } else if (vaultId) {
+      // 查询指定密码库的文件夹
+      whereCondition = and(eq(folders.userId, userId), eq(folders.vaultId, vaultId));
+    } else {
+      // 查询所有文件夹
+      whereCondition = eq(folders.userId, userId);
+    }
+
     const rows = await db
       .select()
       .from(folders)
-      .where(eq(folders.userId, userId))
+      .where(whereCondition)
       .orderBy(asc(folders.sortOrder));
 
     // 批量统计所有文件夹的密码项数量（避免 N+1 查询）
@@ -51,20 +67,23 @@ export class FolderService {
       }
     }
 
-    return rows.map((row) => ({
+    const result = rows.map((row) => ({
       id: row.id,
       name: row.name,
       icon: row.icon ?? 'folder',
       color: row.color ?? '#1a237e',
       sortOrder: row.sortOrder ?? 0,
       itemCount: countMap.get(row.id) ?? 0,
+      vaultId: row.vaultId ?? null,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     }));
+    console.info('[Folder-Service] list() 完成 | count=%d | vaultId=%s', result.length, vaultId ?? '-');
+    return result;
   }
 
   async create(userId: string, input: FolderInput): Promise<FolderOutput> {
-    console.info('[Folder-Service] create() | userId=%s | name=%s', userId, input.name);
+    console.info('[Folder-Service] create() | userId=%s | name=%s | vaultId=%s', userId, input.name, input.vaultId ?? '-');
     const db = getDb();
     const id = generateId();
     const now = new Date().toISOString();
@@ -84,6 +103,7 @@ export class FolderService {
     await db.insert(folders).values({
       id,
       userId,
+      vaultId: input.vaultId ?? null,
       name: input.name,
       icon: input.icon ?? 'folder',
       color: input.color ?? '#1a237e',
@@ -91,6 +111,7 @@ export class FolderService {
       createdAt: now,
       updatedAt: now,
     });
+    console.info('[Folder-Service] create() 完成 | id=%s | name=%s | vaultId=%s', id, input.name, input.vaultId ?? '-');
 
     return {
       id,
@@ -99,6 +120,7 @@ export class FolderService {
       color: input.color ?? '#1a237e',
       sortOrder: maxOrder + 1,
       itemCount: 0,
+      vaultId: input.vaultId ?? null,
       createdAt: now,
       updatedAt: now,
     };
@@ -147,6 +169,7 @@ export class FolderService {
       color: row.color ?? '#1a237e',
       sortOrder: row.sortOrder ?? 0,
       itemCount: count,
+      vaultId: row.vaultId ?? null,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     };

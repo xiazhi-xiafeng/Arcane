@@ -137,9 +137,12 @@ export const settingsApi = {
 
 // Folder API
 export const folderApi = {
-  list: () => api.get('/folders'),
+  list: (params?: { vaultId?: string }) => {
+    const query = params?.vaultId !== undefined ? `?vaultId=${params.vaultId}` : '';
+    return api.get(`/folders${query}`);
+  },
 
-  create: (data: { name: string; icon?: string; color?: string }) =>
+  create: (data: { name: string; icon?: string; color?: string; vaultId?: string | null }) =>
     api.post('/folders', data),
 
   update: (id: string, data: { name?: string; icon?: string; color?: string }) =>
@@ -158,11 +161,11 @@ export const tagApi = {
 
 // Export/Import API
 export const exportApi = {
-  export: (masterPassword: string) =>
-    api.get('/vault/export', { params: { masterPassword } }),
+  export: (masterPassword: string, vaultId?: string) =>
+    api.get('/vault/export', { params: { masterPassword, vaultId } }),
 
-  import: (masterPassword: string, data: object) =>
-    api.post('/vault/import', { masterPassword, data }),
+  import: (masterPassword: string, data: object, vaultId?: string) =>
+    api.post('/vault/import', { masterPassword, data, vaultId }),
 };
 
 // 2FA API

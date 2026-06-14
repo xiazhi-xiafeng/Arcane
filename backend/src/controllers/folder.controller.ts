@@ -4,7 +4,10 @@ import type { AuthRequest } from '../middleware/auth.js';
 
 export async function listFolders(req: AuthRequest, res: Response): Promise<void> {
   try {
-    const result = await folderService.list(req.userId!);
+    const vaultId = req.query.vaultId as string | undefined;
+    console.info('[Folder-Controller] listFolders() | userId=%s | vaultId=%s', req.userId, vaultId ?? '-');
+    // vaultId="" 表示个人文件夹（vaultId IS NULL），vaultId="xxx" 表示指定密码库
+    const result = await folderService.list(req.userId!, vaultId === '' ? null : vaultId || undefined);
     res.json({ success: true, data: result });
   } catch (err) {
     res.status(500).json({
@@ -16,7 +19,8 @@ export async function listFolders(req: AuthRequest, res: Response): Promise<void
 
 export async function createFolder(req: AuthRequest, res: Response): Promise<void> {
   try {
-    const { name, icon, color } = req.body;
+    const { name, icon, color, vaultId } = req.body;
+    console.info('[Folder-Controller] createFolder() | userId=%s | name=%s | vaultId=%s', req.userId, name, vaultId ?? '-');
 
     if (!name || typeof name !== 'string' || name.trim().length === 0) {
       res.status(400).json({
@@ -30,6 +34,7 @@ export async function createFolder(req: AuthRequest, res: Response): Promise<voi
       name: name.trim(),
       icon,
       color,
+      vaultId: vaultId || null,
     });
 
     res.status(201).json({ success: true, data: result });

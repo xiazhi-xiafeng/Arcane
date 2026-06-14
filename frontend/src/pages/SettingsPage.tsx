@@ -14,6 +14,7 @@ import { useAuthStore } from '../stores/authStore';
 import { useNavigate } from 'react-router-dom';
 import { twoFactorApi, authApi } from '../services/api';
 import { getErrorMessage } from '../utils/error';
+import QRCode from 'qrcode';
 
 export function SettingsPage() {
   const [clipboardTimeout, setClipboardTimeout] = useState(30);
@@ -140,7 +141,18 @@ export function SettingsPage() {
     try {
       const { data } = await twoFactorApi.setup();
       const result = (data as { success: boolean; data: { secret: string; otpauthUrl: string; qrCodeUrl: string } }).data;
-      setQrCodeUrl(result.qrCodeUrl);
+      // 使用本地 qrcode 库生成 QR 码，不依赖外部 Google Charts API
+      try {
+        const localQrDataUrl = await QRCode.toDataURL(result.otpauthUrl, {
+          width: 200,
+          margin: 2,
+          color: { dark: '#000000', light: '#ffffff' },
+        });
+        setQrCodeUrl(localQrDataUrl);
+      } catch (qrErr) {
+        console.warn('[Settings] 本地 QR 码生成失败，回退到后端 URL:', qrErr);
+        setQrCodeUrl(result.qrCodeUrl);
+      }
       setOtpauthUrl(result.otpauthUrl);
       setSetupStep('qr');
       setSetupToken('');

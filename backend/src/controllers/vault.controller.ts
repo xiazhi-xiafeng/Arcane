@@ -281,7 +281,7 @@ export async function getExpiring(req: AuthRequest, res: Response): Promise<void
 
 export async function exportItems(req: AuthRequest, res: Response): Promise<void> {
   try {
-    const { masterPassword } = req.query;
+    const { masterPassword, vaultId } = req.query;
     if (!masterPassword || typeof masterPassword !== 'string') {
       res.status(400).json({
         success: false,
@@ -290,12 +290,13 @@ export async function exportItems(req: AuthRequest, res: Response): Promise<void
       return;
     }
 
-    console.log(`[Export] 用户 ${req.userId} 开始导出数据`);
-    const data = await vaultService.exportAll(req.userId!, masterPassword);
+    console.log(`[Export] 用户 ${req.userId} 开始导出数据 | vaultId=${vaultId ?? '个人'}`);
+    const data = await vaultService.exportAll(req.userId!, masterPassword, vaultId as string | undefined);
     console.log(`[Export] 导出完成, 用户=${req.userId}`);
 
     await auditService.log(req.userId!, 'EXPORT', {
       resourceType: 'vault',
+      resourceId: vaultId as string | undefined,
       ipAddress: getClientIp(req),
       userAgent: getUserAgent(req),
     });
@@ -320,7 +321,7 @@ export async function exportItems(req: AuthRequest, res: Response): Promise<void
 
 export async function importItems(req: AuthRequest, res: Response): Promise<void> {
   try {
-    const { masterPassword, data } = req.body;
+    const { masterPassword, data, vaultId } = req.body;
 
     if (!masterPassword || typeof masterPassword !== 'string') {
       res.status(400).json({
@@ -338,8 +339,8 @@ export async function importItems(req: AuthRequest, res: Response): Promise<void
       return;
     }
 
-    console.log(`[Import] 用户 ${req.userId} 开始导入数据`);
-    const result = await vaultService.importAll(req.userId!, masterPassword, data);
+    console.log(`[Import] 用户 ${req.userId} 开始导入数据 | vaultId=${vaultId ?? '个人'}`);
+    const result = await vaultService.importAll(req.userId!, masterPassword, data, vaultId as string | undefined);
     console.log(`[Import] 导入完成: ${result.foldersImported} 文件夹, ${result.itemsImported} 新增, ${result.itemsUpdated} 更新, ${result.itemsSkipped} 跳过`);
 
     await auditService.log(req.userId!, 'IMPORT', {

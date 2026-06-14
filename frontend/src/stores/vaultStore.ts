@@ -9,6 +9,7 @@ export interface FolderData {
   color: string;
   sortOrder: number;
   itemCount: number;
+  vaultId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -57,7 +58,7 @@ interface VaultState {
   setViewMode: (mode: 'list' | 'grid') => void;
 
   // 文件夹操作
-  createFolder: (name: string, color?: string) => Promise<void>;
+  createFolder: (name: string, vaultId?: string | null) => Promise<void>;
   updateFolder: (id: string, data: { name?: string; color?: string }) => Promise<void>;
   deleteFolder: (id: string) => Promise<void>;
 
@@ -155,11 +156,11 @@ export const useVaultStore = create<VaultState>((set, get) => ({
   setViewMode: (mode) => set({ viewMode: mode }),
 
   // ─── 文件夹操作 ───
-  createFolder: async (name, color) => {
-    console.info('[VaultStore] createFolder: name=%s', name);
+  createFolder: async (name, vaultId) => {
+    console.info('[VaultStore] createFolder: name=%s | vaultId=%s', name, vaultId ?? '-');
     set({ lastError: null });
     try {
-      await folderApi.create({ name, color });
+      await folderApi.create({ name, vaultId: vaultId ?? null });
       console.info('[VaultStore] createFolder: 成功');
       await get().loadFolders();
     } catch (err) {

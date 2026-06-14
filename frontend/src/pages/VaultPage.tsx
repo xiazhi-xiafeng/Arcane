@@ -105,8 +105,11 @@ export function VaultPage() {
       // 未按文件夹/标签过滤时，缓存总数
       if (!selectedFolderId && !selectedTag) {
         setTotalItemCount(items.length);
+        console.info('[VaultPage] totalItemCount 已更新 | count=%d', items.length);
+      } else {
+        console.info('[VaultPage] 跳过 totalItemCount 更新（有过滤条件） | folderId=%s | tag=%s | items=%d', selectedFolderId ?? '-', selectedTag ?? '-', items.length);
       }
-      console.info('[VaultPage] refreshItems() 完成 | items=%d', items.length);
+      console.info('[VaultPage] refreshItems() 完成 | items=%d | totalItemCount=%d', items.length, !selectedFolderId && !selectedTag ? items.length : -1);
     } catch (err) {
       console.error('[VaultPage] refreshItems 失败:', getErrorMessage(err));
       addToast(`加载密码项失败: ${getErrorMessage(err)}`, 'error');
@@ -147,14 +150,8 @@ export function VaultPage() {
 
   // 当前视图中密码项使用的 folderId 集合
   // undefined = 个人视图（显示全部文件夹），Set = 组织密码库视图（只显示匹配的文件夹）
-  const activeFolderIds = useMemo(() => {
-    if (!selectedVaultId) return undefined; // 个人视图，不过滤文件夹
-    const ids = new Set<string>();
-    for (const item of items) {
-      if (item.folderId) ids.add(item.folderId);
-    }
-    return ids;
-  }, [items, selectedVaultId]);
+  // 传递给 FolderSidebar 的 vaultId：null=个人视图，string=组织密码库
+  const currentVaultId = selectedVaultId || null;
 
   // 前端搜索和标签过滤
   const filteredItems = useMemo(() => {
@@ -413,8 +410,8 @@ export function VaultPage() {
   /** 执行导出 */
   const handleExportConfirm = async () => {
     try {
-      console.log('[VaultPage] 开始导出数据, format=%s, plaintext=%s', exportFormat, exportPlaintext);
-      const { data } = await exportApi.export(masterPassword!);
+      console.log('[VaultPage] 开始导出数据, format=%s, plaintext=%s, vaultId=%s', exportFormat, exportPlaintext, selectedVaultId ?? '个人');
+      const { data } = await exportApi.export(masterPassword!, selectedVaultId || undefined);
       const exportData = (data as { success: boolean; data: object }).data;
 
       if (exportFormat === 'xlsx') {
@@ -553,7 +550,7 @@ export function VaultPage() {
         importData = JSON.parse(text);
       }
 
-      const { data } = await exportApi.import(masterPassword!, importData);
+      const { data } = await exportApi.import(masterPassword!, importData, selectedVaultId || undefined);
       const result = (data as { success: boolean; data: { foldersImported: number; itemsImported: number; itemsUpdated: number; itemsSkipped: number } }).data;
 
       console.log('[VaultPage] 导入完成: %d 文件夹, %d 新增, %d 更新, %d 跳过',
@@ -704,7 +701,7 @@ export function VaultPage() {
             })()}
           </List>
         </Box>
-        <FolderSidebar totalCount={totalItemCount} activeFolderIds={activeFolderIds} />
+        <FolderSidebar totalCount={totalItemCount} currentVaultId={currentVaultId} />
       </Box>
 
       {/* 右侧内容区 */}

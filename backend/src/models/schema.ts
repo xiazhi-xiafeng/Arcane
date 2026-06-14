@@ -22,6 +22,7 @@ export const users = sqliteTable('users', {
 export const folders = sqliteTable('folders', {
   id: text('id').primaryKey(),
   userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  vaultId: text('vault_id').references(() => vaults.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
   icon: text('icon').default('folder'),
   color: text('color').default('#1a237e'),

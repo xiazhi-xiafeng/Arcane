@@ -636,18 +636,34 @@ export class VaultService {
       .from(vaultItems).where(and(eq(vaultItems.id, id), isNull(vaultItems.deletedAt))).limit(1).get();
     if (!existing) throw new Error('VAULT_NOT_FOUND');
 
-    // 权限检查：需要 manage 权限才能删除
+    // 权限检查
     if (existing.vaultId) {
+      // 组织密码项：需要 manage 权限才能删除
       this.requireVaultAccess(userId, existing.vaultId, 'manage');
-      console.info('[Vault-Service] delete() 密码库权限验证通过 | vaultId=%s', existing.vaultId);
+      console.info('[Vault-Service] delete() 密码库权限验证通过 | vaultId=%s | itemOwner=%s | operator=%s', existing.vaultId, existing.userId, userId);
     } else if (existing.userId !== userId) {
+      // 个人密码项：只有创建者才能删除
+      console.warn('[Vault-Service] delete() 越权尝试 | itemOwner=%s | operator=%s', existing.userId, userId);
       throw new Error('VAULT_NOT_FOUND');
     }
 
-    await db
+    // 执行软删除：个人项加 userId 约束，组织项加 vaultId 约束
+    // 两者都包含 id 约束作为主键匹配
+    const deleteCondition = existing.vaultId
+      ? and(eq(vaultItems.id, id), eq(vaultItems.vaultId, existing.vaultId))
+      : and(eq(vaultItems.id, id), eq(vaultItems.userId, userId));
+
+    const result = await db
       .update(vaultItems)
       .set({ deletedAt: new Date().toISOString() })
-      .where(eq(vaultItems.id, id));
+      .where(deleteCondition);
+
+    // 防御性检查：确认删除确实生效
+    const affected = (result as unknown as { rowsAffected?: number }).rowsAffected;
+    if (affected === 0) {
+      console.error('[Vault-Service] delete() 安全警告：删除未生效 | itemId=%s | userId=%s', id, userId);
+      throw new Error('VAULT_NOT_FOUND');
+    }
     console.info('[Vault-Service] delete() 完成（软删除） | itemId=%s', id);
   }
 
@@ -841,22 +857,38 @@ export class VaultService {
   // ─── 导出/导入 ───
 
   /** 导出所有数据（需 masterPassword 解密） */
-  async exportAll(userId: string, masterPassword: string): Promise<object> {
-    console.info('[Vault-Service] exportAll() 开始 | userId=%s', userId);
+  async exportAll(userId: string, masterPassword: string, vaultId?: string): Promise<object> {
+    console.info('[Vault-Service] exportAll() 开始 | userId=%s | vaultId=%s', userId, vaultId ?? '个人');
     const db = getDb();
 
-    // 获取所有文件夹（明文，不需要解密）
+    // 获取文件夹：个人视图获取 vaultId 为 null 的，组织视图获取指定 vaultId 的
+    let folderWhereCondition;
+    if (vaultId) {
+      folderWhereCondition = and(eq(folders.userId, userId), eq(folders.vaultId, vaultId));
+    } else {
+      folderWhereCondition = and(eq(folders.userId, userId), isNull(folders.vaultId));
+    }
+
     const folderRows = await db
       .select()
       .from(folders)
-      .where(eq(folders.userId, userId))
+      .where(folderWhereCondition)
       .all();
 
-    // 获取所有未删除的密码项
+    // 获取密码项：个人视图获取 vaultId 为 null 的，组织视图获取指定 vaultId 的
+    let itemWhereCondition;
+    if (vaultId) {
+      // 组织密码库：需要验证权限
+      this.requireVaultAccess(userId, vaultId, 'view');
+      itemWhereCondition = and(eq(vaultItems.vaultId, vaultId), isNull(vaultItems.deletedAt));
+    } else {
+      itemWhereCondition = and(eq(vaultItems.userId, userId), isNull(vaultItems.vaultId), isNull(vaultItems.deletedAt));
+    }
+
     const itemRows = await db
       .select()
       .from(vaultItems)
-      .where(and(eq(vaultItems.userId, userId), isNull(vaultItems.deletedAt)))
+      .where(itemWhereCondition)
       .all();
 
     // 构建文件夹 ID → 名称 映射
@@ -965,18 +997,32 @@ export class VaultService {
         folderName?: string | null;
       }>;
     },
+    vaultId?: string,
   ): Promise<{ foldersImported: number; itemsImported: number; itemsUpdated: number; itemsSkipped: number }> {
-    console.info('[Vault-Service] importAll() 开始 | userId=%s | folders=%d | items=%d | version=%s',
-      userId, data.folders?.length ?? 0, data.items?.length ?? 0, data.version ?? 1);
+    console.info('[Vault-Service] importAll() 开始 | userId=%s | vaultId=%s | folders=%d | items=%d | version=%s',
+      userId, vaultId ?? '个人', data.folders?.length ?? 0, data.items?.length ?? 0, data.version ?? 1);
     const db = getDb();
     const now = new Date().toISOString();
     const isEncrypted = data.encrypted === true && (data.version ?? 1) >= 2;
 
+    // 组织密码库导入：验证权限
+    if (vaultId) {
+      this.requireVaultAccess(userId, vaultId, 'manage');
+      console.info('[Vault-Service] importAll() 组织密码库权限验证通过 | vaultId=%s', vaultId);
+    }
+
     // 获取已有文件夹，用于去重
+    let folderWhereCondition;
+    if (vaultId) {
+      folderWhereCondition = and(eq(folders.userId, userId), eq(folders.vaultId, vaultId));
+    } else {
+      folderWhereCondition = and(eq(folders.userId, userId), isNull(folders.vaultId));
+    }
+
     const existingFolders = await db
       .select()
       .from(folders)
-      .where(eq(folders.userId, userId))
+      .where(folderWhereCondition)
       .all();
     const existingFolderNames = new Set(existingFolders.map((f) => f.name));
 
@@ -999,6 +1045,7 @@ export class VaultService {
         await db.insert(folders).values({
           id,
           userId,
+          vaultId: vaultId ?? null,
           name: folder.name,
           icon: folder.icon ?? 'folder',
           color: folder.color ?? '#1a237e',
@@ -1012,11 +1059,18 @@ export class VaultService {
       }
     }
 
-    // 获取已有密码项，用于去重（按 title+username 匹配）
+    // 获取已有密码项，用于去重
+    let existingItemsCondition;
+    if (vaultId) {
+      existingItemsCondition = and(eq(vaultItems.vaultId, vaultId), isNull(vaultItems.deletedAt));
+    } else {
+      existingItemsCondition = and(eq(vaultItems.userId, userId), isNull(vaultItems.vaultId), isNull(vaultItems.deletedAt));
+    }
+
     const existingItems = await db
       .select({ id: vaultItems.id, title: vaultItems.title, username: vaultItems.username })
       .from(vaultItems)
-      .where(and(eq(vaultItems.userId, userId), isNull(vaultItems.deletedAt)))
+      .where(existingItemsCondition)
       .all();
 
     // 构建去重 key 集合：需要解密已有项的 title 和 username 来比较
@@ -1139,7 +1193,7 @@ export class VaultService {
             await db.insert(vaultItems).values({
               id,
               userId,
-              vaultId: null,
+              vaultId: vaultId ?? null,
               folderId: newFolderId,
               title: JSON.stringify(encTitle),
               username: decUsername
