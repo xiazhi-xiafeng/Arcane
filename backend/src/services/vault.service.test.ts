@@ -32,7 +32,6 @@ function createTestUser(db: ReturnType<typeof getDb>, username: string): string 
 
 describe('VaultService - 个人密码项', () => {
   const vaultService = new VaultService();
-  const orgService = new OrgService();
   let db: ReturnType<typeof getDb>;
 
   beforeAll(() => {

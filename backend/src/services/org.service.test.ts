@@ -5,12 +5,10 @@
  * 运行: cd backend && pnpm test
  */
 
-import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
-import Database from 'better-sqlite3';
+import { describe, it, expect, beforeAll } from 'vitest';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import * as schema from '../models/schema.js';
 import { OrgService } from '../services/org.service.js';
-import { VaultService } from '../services/vault.service.js';
 import { getDb } from '../config/database.js';
 
 // 确保数据库初始化
@@ -77,7 +75,7 @@ describe('OrgService - 组织管理', () => {
       await service.createOrg(user2, '用户2的组织');
 
       const user1Orgs = await service.listMyOrgs(user1);
-      const user2Orgs = await service.listMyOrgs(user2);
+      await service.listMyOrgs(user2); // 验证 user2 也能查询
 
       expect(user1Orgs.every((o) => o.currentUserRole === 'owner')).toBe(true);
       expect(user1Orgs.length).toBeGreaterThanOrEqual(1);

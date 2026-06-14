@@ -13,10 +13,12 @@ import {
 import { useAuthStore } from '../stores/authStore';
 import { useNavigate } from 'react-router-dom';
 import { twoFactorApi, authApi } from '../services/api';
+import { getErrorMessage } from '../utils/error';
 
 export function SettingsPage() {
   const [clipboardTimeout, setClipboardTimeout] = useState(30);
   const [saved, setSaved] = useState(false);
+  const [pageError, setPageError] = useState('');
   const { logout, userId, username, role } = useAuthStore();
   const navigate = useNavigate();
 
@@ -61,8 +63,8 @@ export function SettingsPage() {
         const { data } = await twoFactorApi.getStatus();
         const status = (data as { success: boolean; data: { enabled: boolean; hasBackupCodes: boolean } }).data;
         setTwoFactorEnabled(status.enabled);
-      } catch {
-        // 忽略
+      } catch (err) {
+        console.error('[Settings] 获取2FA状态失败:', getErrorMessage(err));
       } finally {
         setTwoFactorLoading(false);
       }
@@ -80,8 +82,8 @@ export function SettingsPage() {
       const { data } = await authApi.listUsers();
       const result = (data as { success: boolean; data: typeof userList }).data;
       setUserList(result);
-    } catch {
-      // 忽略
+    } catch (err) {
+      setPageError(`加载用户列表失败: ${getErrorMessage(err)}`);
     } finally {
       setUserListLoading(false);
     }
@@ -91,8 +93,8 @@ export function SettingsPage() {
     try {
       await authApi.updateUserRole(targetUserId, newRole);
       await loadUserList();
-    } catch {
-      // 忽略
+    } catch (err) {
+      setPageError(`更新角色失败: ${getErrorMessage(err)}`);
     }
   };
 
@@ -103,8 +105,8 @@ export function SettingsPage() {
       setDeleteConfirmOpen(false);
       setDeleteTarget(null);
       await loadUserList();
-    } catch {
-      // 忽略
+    } catch (err) {
+      setPageError(`删除用户失败: ${getErrorMessage(err)}`);
     }
   };
 
@@ -144,8 +146,7 @@ export function SettingsPage() {
       setSetupToken('');
       setSetupDialogOpen(true);
     } catch (err) {
-      const axiosErr = err as { response?: { data?: { error?: { message?: string } } } };
-      setSetupError(axiosErr.response?.data?.error?.message || '设置失败');
+      setSetupError(getErrorMessage(err));
     } finally {
       setSetupLoading(false);
     }
@@ -163,8 +164,7 @@ export function SettingsPage() {
       // 自动获取备份码
       handleGetBackupCodes();
     } catch (err) {
-      const axiosErr = err as { response?: { data?: { error?: { message?: string } } } };
-      setSetupError(axiosErr.response?.data?.error?.message || '验证码无效');
+      setSetupError(getErrorMessage(err));
     } finally {
       setSetupLoading(false);
     }
@@ -180,8 +180,7 @@ export function SettingsPage() {
       setTwoFactorEnabled(false);
       setDisableDialogOpen(false);
     } catch (err) {
-      const axiosErr = err as { response?: { data?: { error?: { message?: string } } } };
-      setDisableError(axiosErr.response?.data?.error?.message || '验证码无效');
+      setDisableError(getErrorMessage(err));
     } finally {
       setDisableLoading(false);
     }
@@ -202,8 +201,8 @@ export function SettingsPage() {
       const { data } = await twoFactorApi.regenerateBackupCodes(regenToken);
       const result = (data as { success: boolean; data: { backupCodes: string[] } }).data;
       setBackupCodes(result.backupCodes);
-    } catch {
-      // 忽略
+    } catch (err) {
+      setPageError(`重新生成备份码失败: ${getErrorMessage(err)}`);
     } finally {
       setRegenLoading(false);
     }
@@ -223,6 +222,8 @@ export function SettingsPage() {
       <Typography variant="h5" fontWeight={600} sx={{ mb: 3 }}>
         设置
       </Typography>
+
+      {pageError && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setPageError('')}>{pageError}</Alert>}
 
       {/* 用户信息 */}
       <Card sx={{ borderRadius: 4, mb: 3 }}>

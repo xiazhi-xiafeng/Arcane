@@ -2,10 +2,11 @@ import { useState, useEffect, useCallback } from 'react';
 import {
   Box, Card, CardContent, Typography, Table, TableBody,
   TableCell, TableContainer, TableHead, TableRow, Chip,
-  Pagination, CircularProgress, Tooltip,
+  Pagination, CircularProgress, Tooltip, Alert,
 } from '@mui/material';
 import { Shield } from '@mui/icons-material';
 import { auditApi } from '../services/api';
+import { getErrorMessage } from '../utils/error';
 
 interface AuditLogEntry {
   id: string;
@@ -38,6 +39,7 @@ export function AuditLogPage() {
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [pageError, setPageError] = useState('');
   const limit = 20;
 
   const fetchLogs = useCallback(async () => {
@@ -50,7 +52,8 @@ export function AuditLogPage() {
       setTotal(result.total);
       console.log('[AuditLogPage] 审计日志查询完成: %d 条, 总计 %d', result.entries.length, result.total);
     } catch (err) {
-      console.error('[AuditLogPage] 审计日志查询失败:', err);
+      console.error('[AuditLogPage] 审计日志查询失败:', getErrorMessage(err));
+      setPageError(`加载审计日志失败: ${getErrorMessage(err)}`);
     } finally {
       setLoading(false);
     }
@@ -81,6 +84,10 @@ export function AuditLogPage() {
           (共 {total} 条记录)
         </Typography>
       </Box>
+
+      {pageError && (
+        <Alert severity="error" sx={{ mb: 2 }} onClose={() => setPageError('')}>{pageError}</Alert>
+      )}
 
       {loading ? (
         <Box sx={{ textAlign: 'center', py: 6 }}>

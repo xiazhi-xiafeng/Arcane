@@ -7,6 +7,7 @@ import {
 import { Shield, VpnKey } from '@mui/icons-material';
 import { twoFactorApi } from '../services/api';
 import { useAuthStore } from '../stores/authStore';
+import { getErrorMessage } from '../utils/error';
 
 export function TwoFactorPage() {
   const [token, setToken] = useState('');
@@ -43,8 +44,7 @@ export function TwoFactorPage() {
       setRequires2FA(false);
       navigate('/vault');
     } catch (err) {
-      const axiosErr = err as { response?: { data?: { error?: { message?: string } } } };
-      setError(axiosErr.response?.data?.error?.message || '验证码无效');
+      setError(getErrorMessage(err));
     } finally {
       setLoading(false);
     }

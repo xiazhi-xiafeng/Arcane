@@ -7,6 +7,7 @@ import {
 import { Visibility, VisibilityOff, LockOutlined, Person } from '@mui/icons-material';
 import { authApi } from '../services/api';
 import { useAuthStore } from '../stores/authStore';
+import { getErrorMessage } from '../utils/error';
 
 export function LoginPage() {
   const [username, setUsername] = useState('');
@@ -50,8 +51,7 @@ export function LoginPage() {
       setMasterPassword(password);
       navigate('/vault');
     } catch (err: unknown) {
-      const axiosErr = err as { response?: { data?: { error?: { message?: string } } } };
-      setError(axiosErr.response?.data?.error?.message || '登录失败');
+      setError(getErrorMessage(err));
     } finally {
       setLoading(false);
     }

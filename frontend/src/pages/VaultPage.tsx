@@ -3,7 +3,7 @@ import {
   Box, Card, CardContent, Typography, TextField, Button,
   IconButton, Dialog, DialogTitle, DialogContent, DialogActions,
   List, ListItem, ListItemButton, ListItemText, ListItemIcon,
-  InputAdornment, Tooltip, Snackbar, Alert, CircularProgress,
+  InputAdornment, Tooltip, Alert, CircularProgress,
   Menu, MenuItem, Divider, Chip, Select, MenuItem as MuiMenuItem,
   FormControl, InputLabel, Switch, FormControlLabel,
 } from '@mui/material';
@@ -16,9 +16,11 @@ import {
 } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import { vaultApi, exportApi, twoFactorApi, authApi } from '../services/api';
+import { getErrorMessage } from '../utils/error';
 import * as XLSX from 'xlsx';
 import { useAuthStore } from '../stores/authStore';
 import { useVaultStore } from '../stores/vaultStore';
+import { useToastStore } from '../stores/toastStore';
 import { FolderSidebar } from '../components/vault/FolderSidebar';
 import { TagChips } from '../components/vault/TagChips';
 import { TagInput } from '../components/vault/TagInput';
@@ -58,7 +60,7 @@ export function VaultPage() {
     title: '', username: '', password: '', url: '', notes: '',
     tags: [] as string[], folderId: null as string | null, expiresAt: '' as string,
   });
-  const [toast, setToast] = useState({ open: false, message: '' });
+  const addToast = useToastStore((s) => s.addToast);
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const [genAnchorEl, setGenAnchorEl] = useState<null | HTMLElement>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -91,8 +93,9 @@ export function VaultPage() {
       const items = (data as { success: boolean; data: { items: VaultItemRow[] } }).data?.items ?? [];
       setItems(items);
       console.info('[VaultPage] refreshItems() 完成 | items=%d', items.length);
-    } catch {
-      // silent
+    } catch (err) {
+      console.error('[VaultPage] refreshItems 失败:', getErrorMessage(err));
+      addToast(`加载密码项失败: ${getErrorMessage(err)}`, 'error');
     }
   }, [selectedFolderId, selectedTag, masterPassword]);
 
@@ -104,8 +107,8 @@ export function VaultPage() {
       if (result.length > 0) {
         console.log('[VaultPage] 过期提醒: %d 个密码即将过期或已过期', result.length);
       }
-    } catch {
-      console.warn('[VaultPage] 获取过期提醒失败');
+    } catch (err) {
+      console.warn('[VaultPage] 获取过期提醒失败:', getErrorMessage(err));
     }
   }, []);
 
@@ -147,13 +150,9 @@ export function VaultPage() {
     const timeoutMs = clipboardTimeout * 1000;
     const isPassword = label === '密码';
     navigator.clipboard.writeText(text).then(() => {
-      setToast({
-        open: true,
-        message: isPassword
-          ? `${label} 已复制，${clipboardTimeout}秒后自动清除剪贴板`
-          : `${label} 已复制`,
-      });
-      // 定时清除剪贴板
+      addToast(isPassword
+        ? `${label} 已复制，${clipboardTimeout}秒后自动清除剪贴板`
+        : `${label} 已复制`);
       setTimeout(() => {
         navigator.clipboard.writeText('').catch(() => {});
         if (navigator.clipboard.write) {
@@ -163,7 +162,7 @@ export function VaultPage() {
           } catch { /* ClipboardItem 不可用 */ }
         }
         if (isPassword) {
-          setToast({ open: true, message: '剪贴板已自动清除' });
+          addToast('剪贴板已自动清除');
         }
       }, timeoutMs);
     }).catch((err) => {
@@ -187,7 +186,7 @@ export function VaultPage() {
         return next;
       });
       revealTimers.current.delete(itemId);
-      setToast({ open: true, message: `密码已自动隐藏（${clipboardTimeout}秒超时）` });
+      addToast(`密码已自动隐藏（${clipboardTimeout}秒超时）`);
     }, timeoutMs);
     revealTimers.current.set(itemId, timer);
   };
@@ -209,7 +208,7 @@ export function VaultPage() {
     } else {
       // 显示密码，并安排自动隐藏
       scheduleHideReveal(itemId);
-      setToast({ open: true, message: `密码已显示，${clipboardTimeout}秒后自动隐藏` });
+      addToast(`密码已显示，${clipboardTimeout}秒后自动隐藏`);
     }
   };
 
@@ -222,8 +221,8 @@ export function VaultPage() {
       setDialogOpen(true);
       console.info('[VaultPage] handleViewItem() 解密成功 | itemId=%s', item.id);
     } catch (err) {
-      console.error('[VaultPage] handleViewItem() 解密失败 | itemId=%s | error=%s', item.id, err);
-      setToast({ open: true, message: '解密失败，主密码可能不正确' });
+      console.error('[VaultPage] handleViewItem() 解密失败 | itemId=%s | error=%s', item.id, getErrorMessage(err));
+      addToast(`解密失败: ${getErrorMessage(err)}`, 'error');
     }
   };
 
@@ -266,7 +265,7 @@ export function VaultPage() {
           tags: editForm.tags.length > 0 ? editForm.tags : undefined,
           folderId: editForm.folderId,
         });
-        setToast({ open: true, message: '密码项已更新' });
+        addToast('密码项已更新');
       } else {
         // 创建模式：调用 create API
         await vaultApi.create({
@@ -280,14 +279,14 @@ export function VaultPage() {
           folderId: editForm.folderId,
           expiresAt: editForm.expiresAt || null,
         });
-        setToast({ open: true, message: '密码项已添加' });
+        addToast('密码项已添加');
       }
       setEditDialogOpen(false);
       setEditingItem(null);
       await Promise.all([refreshAll(), refreshItems()]);
     } catch (err) {
-      console.error('[VaultPage] 保存失败 | error=%s', err);
-      setToast({ open: true, message: editingItem ? '更新失败' : '添加失败' });
+      console.error('[VaultPage] 保存失败 | error=%s', getErrorMessage(err));
+      addToast(`${editingItem ? '更新' : '添加'}失败: ${getErrorMessage(err)}`, 'error');
     }
   };
 
@@ -296,11 +295,11 @@ export function VaultPage() {
     try {
       await vaultApi.delete(id);
       console.info('[VaultPage] 删除成功 | itemId=%s', id);
-      setToast({ open: true, message: '密码项已删除' });
+      addToast('密码项已删除');
       await Promise.all([refreshAll(), refreshItems()]);
     } catch (err) {
-      console.error('[VaultPage] 删除失败 | itemId=%s | error=%s', id, err);
-      setToast({ open: true, message: '删除失败' });
+      console.error('[VaultPage] 删除失败 | itemId=%s | error=%s', id, getErrorMessage(err));
+      addToast(`删除失败: ${getErrorMessage(err)}`, 'error');
     }
   };
 
@@ -322,12 +321,8 @@ export function VaultPage() {
         setUnlockError('主密码不正确');
       }
     } catch (err) {
-      const axiosErr = err as { response?: { status?: number; data?: { error?: { message?: string } } } };
-      console.error('[VaultPage] 主密码验证请求失败:', {
-        status: axiosErr.response?.status,
-        message: axiosErr.response?.data?.error?.message,
-      });
-      setUnlockError('验证失败，请重试');
+      console.error('[VaultPage] 主密码验证请求失败:', getErrorMessage(err));
+      setUnlockError(getErrorMessage(err));
     } finally {
       setUnlockLoading(false);
     }
@@ -360,7 +355,8 @@ export function VaultPage() {
       const { data } = await twoFactorApi.getStatus();
       const status = (data as { success: boolean; data: { enabled: boolean; hasBackupCodes: boolean } }).data;
       setExport2faStatus(status);
-    } catch {
+    } catch (err) {
+      console.warn('[VaultPage] 获取2FA状态失败:', getErrorMessage(err));
       setExport2faStatus(null);
     }
     setExportDialogOpen(true);
@@ -371,9 +367,9 @@ export function VaultPage() {
     try {
       await twoFactorApi.verify(export2faCode);
       setExport2faVerified(true);
-      setToast({ open: true, message: '2FA 验证通过，可以明文导出' });
-    } catch {
-      setToast({ open: true, message: '2FA 验证码无效' });
+      addToast('2FA 验证通过，可以明文导出');
+    } catch (err) {
+      addToast(`2FA 验证失败: ${getErrorMessage(err)}`, 'error');
     }
   };
 
@@ -395,7 +391,7 @@ export function VaultPage() {
 
         // 如果需要明文导出但 2FA 未验证，拒绝
         if (exportPlaintext && !export2faVerified) {
-          setToast({ open: true, message: '明文导出需要先通过 2FA 验证' });
+          addToast('明文导出需要先通过 2FA 验证', 'warning');
           return;
         }
 
@@ -438,10 +434,10 @@ export function VaultPage() {
 
       console.log('[VaultPage] 导出成功');
       setExportDialogOpen(false);
-      setToast({ open: true, message: exportPlaintext ? '数据已明文导出，请妥善保管！' : '数据已加密导出' });
+      addToast(exportPlaintext ? '数据已明文导出，请妥善保管！' : '数据已加密导出');
     } catch (err) {
-      console.error('[VaultPage] 导出失败:', err);
-      setToast({ open: true, message: '导出失败，请检查主密码是否正确' });
+      console.error('[VaultPage] 导出失败:', getErrorMessage(err));
+      addToast(`导出失败: ${getErrorMessage(err)}`, 'error');
     }
   };
 
@@ -463,7 +459,7 @@ export function VaultPage() {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, '密码项');
     XLSX.writeFile(wb, 'arcane-import-template.xlsx');
-    setToast({ open: true, message: '模板已下载，请按格式填写后导入' });
+    addToast('模板已下载，请按格式填写后导入');
   };
 
   /** 解析 Excel 文件为导入数据 */
@@ -530,12 +526,12 @@ export function VaultPage() {
       if (result.itemsImported > 0) parts.push(`${result.itemsImported} 个新增密码`);
       if (result.itemsUpdated > 0) parts.push(`${result.itemsUpdated} 个已更新`);
       if (result.itemsSkipped > 0) parts.push(`${result.itemsSkipped} 个跳过`);
-      setToast({ open: true, message: parts.length > 0 ? `导入完成：${parts.join('，')}` : '没有需要导入的数据' });
+      addToast(parts.length > 0 ? `导入完成：${parts.join('，')}` : '没有需要导入的数据');
 
       await Promise.all([refreshAll(), refreshItems()]);
     } catch (err) {
-      console.error('[VaultPage] 导入失败:', err);
-      setToast({ open: true, message: '导入失败，请检查文件格式和主密码' });
+      console.error('[VaultPage] 导入失败:', getErrorMessage(err));
+      addToast(`导入失败: ${getErrorMessage(err)}`, 'error');
     }
 
     // 重置 input 以便同一文件可再次选择
@@ -1127,12 +1123,6 @@ export function VaultPage() {
         </DialogActions>
       </Dialog>
 
-      {/* Toast 提示 */}
-      <Snackbar open={toast.open} autoHideDuration={3000}
-        onClose={() => setToast({ ...toast, open: false })}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}>
-        <Alert severity="success" variant="filled">{toast.message}</Alert>
-      </Snackbar>
     </Box>
   );
 }

@@ -1,4 +1,6 @@
 import axios from 'axios';
+import { useAuthStore } from '../stores/authStore';
+import { useToastStore } from '../stores/toastStore';
 
 const api = axios.create({
   baseURL: '/api/v1',
@@ -30,12 +32,24 @@ api.interceptors.response.use(
           original.headers.Authorization = `Bearer ${data.data.accessToken}`;
           return api(original);
         } catch {
-          localStorage.removeItem('accessToken');
-          localStorage.removeItem('refreshToken');
+          // 刷新失败：通过 authStore 统一清除认证状态
+          useAuthStore.getState().logout();
           window.location.href = '/login';
         }
+      } else {
+        // 无 refreshToken，直接跳转登录
+        window.location.href = '/login';
       }
     }
+
+    // 对网络错误和 5xx 服务端错误自动弹出全局 Toast
+    // 4xx 业务错误由页面自行处理（表单级提示）
+    if (!error.response) {
+      useToastStore.getState().addToast('网络连接失败，请检查网络后重试', 'error');
+    } else if (error.response.status >= 500) {
+      useToastStore.getState().addToast('服务器错误，请稍后重试', 'error');
+    }
+
     return Promise.reject(error);
   },
 );

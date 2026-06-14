@@ -3,7 +3,7 @@ import {
   Box, Card, CardContent, Typography, Button, IconButton,
   Dialog, DialogTitle, DialogContent, DialogActions,
   TextField, List, ListItem, ListItemText, ListItemIcon,
-  Chip, Tooltip, CircularProgress, Tab, Tabs, Alert,
+  Chip, Tooltip, CircularProgress, Tab, Tabs,
   Select, MenuItem, FormControl, InputLabel,
   Avatar,
 } from '@mui/material';
@@ -13,6 +13,8 @@ import {
 } from '@mui/icons-material';
 import { useOrgStore, type OrgData, type VaultData } from '../stores/orgStore';
 import { useAuthStore } from '../stores/authStore';
+import { getErrorMessage } from '../utils/error';
+import { useToastStore } from '../stores/toastStore';
 
 type TabValue = 'orgs' | 'detail' | 'vaults';
 
@@ -38,7 +40,6 @@ export function OrgPage() {
   const [addMemberOpen, setAddMemberOpen] = useState(false);
   const [grantPermOpen, setGrantPermOpen] = useState(false);
   const [selectedVault, setSelectedVault] = useState<VaultData | null>(null);
-  const [toast, setToast] = useState<{ open: boolean; message: string; severity: 'success' | 'error' }>({ open: false, message: '', severity: 'success' });
 
   // 表单状态
   const [orgForm, setOrgForm] = useState({ name: '', description: '', icon: '' });
@@ -46,8 +47,10 @@ export function OrgPage() {
   const [memberForm, setMemberForm] = useState({ userId: '', role: 'member' });
   const [permForm, setPermForm] = useState({ userId: '', permission: 'view' });
 
-  const showToast = (message: string, severity: 'success' | 'error' = 'success') => {
-    setToast({ open: true, message, severity });
+  const addToast = useToastStore((s) => s.addToast);
+
+  const showToast = (message: string, severity: 'success' | 'error' | 'warning' | 'info' = 'success') => {
+    addToast(message, severity);
   };
 
   const refreshAll = useCallback(async () => {
@@ -76,8 +79,8 @@ export function OrgPage() {
       setCreateOrgOpen(false);
       setOrgForm({ name: '', description: '', icon: '' });
       showToast('组织创建成功');
-    } catch {
-      showToast('创建失败', 'error');
+    } catch (err) {
+      showToast(`创建失败: ${getErrorMessage(err)}`, 'error');
     }
   };
 
@@ -87,8 +90,8 @@ export function OrgPage() {
       await updateOrg(currentOrg.id, orgForm);
       setEditOrgOpen(false);
       showToast('组织更新成功');
-    } catch {
-      showToast('更新失败', 'error');
+    } catch (err) {
+      showToast(`更新失败: ${getErrorMessage(err)}`, 'error');
     }
   };
 
@@ -98,8 +101,8 @@ export function OrgPage() {
       await deleteOrg(orgId);
       handleBack();
       showToast('组织已删除');
-    } catch {
-      showToast('删除失败', 'error');
+    } catch (err) {
+      showToast(`删除失败: ${getErrorMessage(err)}`, 'error');
     }
   };
 
@@ -110,8 +113,8 @@ export function OrgPage() {
       setAddMemberOpen(false);
       setMemberForm({ userId: '', role: 'member' });
       showToast('成员添加成功');
-    } catch {
-      showToast('添加失败', 'error');
+    } catch (err) {
+      showToast(`添加失败: ${getErrorMessage(err)}`, 'error');
     }
   };
 
@@ -120,8 +123,8 @@ export function OrgPage() {
     try {
       await removeMember(currentOrg.id, memberUserId);
       showToast('成员已移除');
-    } catch {
-      showToast('移除失败', 'error');
+    } catch (err) {
+      showToast(`移除失败: ${getErrorMessage(err)}`, 'error');
     }
   };
 
@@ -131,8 +134,8 @@ export function OrgPage() {
       setCreateVaultOpen(false);
       setVaultForm({ name: '', description: '', icon: '', orgId: null });
       showToast('密码库创建成功');
-    } catch {
-      showToast('创建失败', 'error');
+    } catch (err) {
+      showToast(`创建失败: ${getErrorMessage(err)}`, 'error');
     }
   };
 
@@ -142,8 +145,8 @@ export function OrgPage() {
       await deleteVault(vaultId);
       if (selectedVault?.id === vaultId) setSelectedVault(null);
       showToast('密码库已删除');
-    } catch {
-      showToast('删除失败', 'error');
+    } catch (err) {
+      showToast(`删除失败: ${getErrorMessage(err)}`, 'error');
     }
   };
 
@@ -159,8 +162,8 @@ export function OrgPage() {
       setGrantPermOpen(false);
       setPermForm({ userId: '', permission: 'view' });
       showToast('权限已授予');
-    } catch {
-      showToast('授权失败', 'error');
+    } catch (err) {
+      showToast(`授权失败: ${getErrorMessage(err)}`, 'error');
     }
   };
 
@@ -169,8 +172,8 @@ export function OrgPage() {
     try {
       await revokeVaultPermission(selectedVault.id, targetUserId);
       showToast('权限已撤销');
-    } catch {
-      showToast('撤销失败', 'error');
+    } catch (err) {
+      showToast(`撤销失败: ${getErrorMessage(err)}`, 'error');
     }
   };
 
@@ -326,8 +329,8 @@ export function OrgPage() {
                             try {
                               await updateMemberRole(currentOrg.id, member.userId, e.target.value);
                               showToast('角色已更新');
-                            } catch {
-                              showToast('更新失败', 'error');
+                            } catch (err) {
+                              showToast(`更新失败: ${getErrorMessage(err)}`, 'error');
                             }
                           }}
                         >
@@ -531,15 +534,6 @@ export function OrgPage() {
           <Button onClick={() => setGrantPermOpen(false)}>取消</Button>
           <Button variant="contained" onClick={handleGrantPermission} disabled={!permForm.userId.trim()}>授权</Button>
         </DialogActions>
-      </Dialog>
-
-      {/* Toast */}
-      <Dialog open={toast.open} onClose={() => setToast({ ...toast, open: false })} maxWidth="xs">
-        <DialogContent>
-          <Alert severity={toast.severity} onClose={() => setToast({ ...toast, open: false })}>
-            {toast.message}
-          </Alert>
-        </DialogContent>
       </Dialog>
     </Box>
   );

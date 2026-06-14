@@ -7,6 +7,7 @@ import {
 import { Visibility, VisibilityOff, LockOutlined, Person } from '@mui/icons-material';
 import { authApi } from '../services/api';
 import { useAuthStore } from '../stores/authStore';
+import { getErrorMessage } from '../utils/error';
 
 export function RegisterPage() {
   const [username, setUsername] = useState('');
@@ -47,8 +48,7 @@ export function RegisterPage() {
       setMasterPassword(password);
       navigate('/vault');
     } catch (err: unknown) {
-      const axiosErr = err as { response?: { data?: { error?: { message?: string } } } };
-      setError(axiosErr.response?.data?.error?.message || '注册失败');
+      setError(getErrorMessage(err));
     } finally {
       setLoading(false);
     }
