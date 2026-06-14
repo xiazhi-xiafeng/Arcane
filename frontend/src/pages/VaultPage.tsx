@@ -127,14 +127,12 @@ export function VaultPage() {
     }
   }, [unlocked]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 首次解锁时加载密码库列表
   useEffect(() => {
     if (unlocked) {
       loadMyVaults().catch(() => {});
     }
   }, [unlocked, loadMyVaults]);
 
-  // 筛选条件变化时刷新密码项
   useEffect(() => {
     if (unlocked) {
       refreshItems();
@@ -560,10 +558,12 @@ export function VaultPage() {
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
-  // 当前选中的文件夹名称
+  // 当前选中的名称
   const currentFolderName = selectedFolderId
     ? folders.find((f) => f.id === selectedFolderId)?.name ?? '文件夹'
-    : '全部密码';
+    : selectedVaultId
+      ? myVaults.find((v) => v.id === selectedVaultId)?.name ?? '密码库'
+      : '个人密码';
 
   // 未解锁：需要输入主密码
   if (!unlocked) {

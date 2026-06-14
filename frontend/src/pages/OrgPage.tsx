@@ -17,7 +17,7 @@ import { useAuthStore } from '../stores/authStore';
 import { getErrorMessage } from '../utils/error';
 import { useToastStore } from '../stores/toastStore';
 
-type TabValue = 'orgs' | 'detail' | 'vaults';
+type TabValue = 'detail' | 'vaults';
 
 export function OrgPage() {
   const navigate = useNavigate();
@@ -35,7 +35,7 @@ export function OrgPage() {
     setCurrentOrg, clearCurrentOrg,
   } = useOrgStore();
 
-  const [tab, setTab] = useState<TabValue>('orgs');
+  const [tab, setTab] = useState<TabValue>('detail');
   const [createOrgOpen, setCreateOrgOpen] = useState(false);
   const [editOrgOpen, setEditOrgOpen] = useState(false);
   const [createVaultOpen, setCreateVaultOpen] = useState(false);
@@ -75,7 +75,6 @@ export function OrgPage() {
 
   const handleBack = () => {
     clearCurrentOrg();
-    setTab('orgs');
     setSelectedVault(null);
   };
 
@@ -326,37 +325,40 @@ export function OrgPage() {
         ) : (
           <List>
             {currentOrgMembers.map((member) => (
-              <ListItem key={member.id} sx={{ bgcolor: 'background.paper', borderRadius: 2, mb: 1 }}
+              <ListItem key={member.id} sx={{ bgcolor: 'background.paper', borderRadius: 2, mb: 1, pr: 20 }}
                 secondaryAction={
-                  isOwnerOrAdmin && member.userId !== userId ? (
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                      <FormControl size="small" sx={{ minWidth: 100 }}>
-                        <InputLabel>角色</InputLabel>
-                        <Select
-                          value={member.role}
-                          label="角色"
-                          onChange={async (e) => {
-                            if (!currentOrg) return;
-                            try {
-                              await updateMemberRole(currentOrg.id, member.userId, e.target.value);
-                              showToast('角色已更新');
-                            } catch (err) {
-                              showToast(`更新失败: ${getErrorMessage(err)}`, 'error');
-                            }
-                          }}
-                        >
-                          <MenuItem value="admin">管理员</MenuItem>
-                          <MenuItem value="member">成员</MenuItem>
-                          <MenuItem value="guest">访客</MenuItem>
-                        </Select>
-                      </FormControl>
-                      <Tooltip title="移除">
-                        <IconButton edge="end" size="small" onClick={() => handleRemoveMember(member.userId)}>
-                          <Delete fontSize="small" />
-                        </IconButton>
-                      </Tooltip>
-                    </Box>
-                  ) : undefined
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                    <Chip label={roleLabels[member.role] ?? member.role} size="small" color={roleColors[member.role]} />
+                    {isOwnerOrAdmin && member.userId !== userId && (
+                      <>
+                        <FormControl size="small" sx={{ minWidth: 90 }}>
+                          <InputLabel>角色</InputLabel>
+                          <Select
+                            value={member.role}
+                            label="角色"
+                            onChange={async (e) => {
+                              if (!currentOrg) return;
+                              try {
+                                await updateMemberRole(currentOrg.id, member.userId, e.target.value);
+                                showToast('角色已更新');
+                              } catch (err) {
+                                showToast(`更新失败: ${getErrorMessage(err)}`, 'error');
+                              }
+                            }}
+                          >
+                            <MenuItem value="admin">管理员</MenuItem>
+                            <MenuItem value="member">成员</MenuItem>
+                            <MenuItem value="guest">访客</MenuItem>
+                          </Select>
+                        </FormControl>
+                        <Tooltip title="移除">
+                          <IconButton edge="end" size="small" onClick={() => handleRemoveMember(member.userId)}>
+                            <Delete fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                      </>
+                    )}
+                  </Box>
                 }
               >
                 <ListItemIcon><People /></ListItemIcon>
@@ -364,7 +366,6 @@ export function OrgPage() {
                   primary={<>{member.username} {member.userId === userId && <Chip label="我" size="small" sx={{ ml: 1 }} />}</>}
                   secondary={`加入时间: ${new Date(member.joinedAt).toLocaleDateString()}`}
                 />
-                <Chip label={roleLabels[member.role] ?? member.role} size="small" color={roleColors[member.role]} sx={{ mr: 2 }} />
               </ListItem>
             ))}
           </List>
@@ -435,19 +436,21 @@ export function OrgPage() {
             </Box>
             <List dense>
               {currentVaultPermissions.map((perm) => (
-                <ListItem key={perm.id}
+                <ListItem key={perm.id} sx={{ pr: 12 }}
                   secondaryAction={
-                    isOwnerOrAdmin && perm.userId !== userId ? (
-                      <Tooltip title="撤销权限">
-                        <IconButton edge="end" size="small" onClick={() => handleRevokePermission(perm.userId)}>
-                          <Delete fontSize="small" />
-                        </IconButton>
-                      </Tooltip>
-                    ) : undefined
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                      <Chip label={permLabels[perm.permission] ?? perm.permission} size="small" color={permColors[perm.permission]} />
+                      {isOwnerOrAdmin && perm.userId !== userId && (
+                        <Tooltip title="撤销权限">
+                          <IconButton edge="end" size="small" onClick={() => handleRevokePermission(perm.userId)}>
+                            <Delete fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                      )}
+                    </Box>
                   }
                 >
-                  <ListItemText primary={perm.username} secondary={`权限: ${permLabels[perm.permission] ?? perm.permission}`} />
-                  <Chip label={permLabels[perm.permission] ?? perm.permission} size="small" color={permColors[perm.permission]} sx={{ mr: 2 }} />
+                  <ListItemText primary={perm.username} />
                 </ListItem>
               ))}
               {currentVaultPermissions.length === 0 && (
@@ -462,7 +465,7 @@ export function OrgPage() {
 
   return (
     <Box>
-      {tab === 'orgs' && !currentOrg ? renderOrgList() : renderOrgDetail()}
+      {!currentOrg ? renderOrgList() : renderOrgDetail()}
 
       {/* 创建组织对话框 */}
       <Dialog open={createOrgOpen} onClose={() => setCreateOrgOpen(false)} maxWidth="sm" fullWidth>
