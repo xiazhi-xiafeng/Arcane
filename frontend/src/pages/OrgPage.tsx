@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Box, Card, CardContent, Typography, Button, IconButton,
   Dialog, DialogTitle, DialogContent, DialogActions,
@@ -19,6 +20,7 @@ import { useToastStore } from '../stores/toastStore';
 type TabValue = 'orgs' | 'detail' | 'vaults';
 
 export function OrgPage() {
+  const navigate = useNavigate();
   const userId = useAuthStore((s) => s.userId);
   const {
     orgs, currentOrg, currentOrgMembers, currentOrgVaults, myVaults,
@@ -51,6 +53,10 @@ export function OrgPage() {
 
   const showToast = (message: string, severity: 'success' | 'error' | 'warning' | 'info' = 'success') => {
     addToast(message, severity);
+  };
+
+  const navigateToVault = (vaultId: string) => {
+    navigate(`/vault?vaultId=${vaultId}`);
   };
 
   const refreshAll = useCallback(async () => {
@@ -228,12 +234,9 @@ export function OrgPage() {
       <Box sx={{ mt: 4 }}>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
           <Typography variant="h6" sx={{ fontWeight: 600 }}>我的密码库</Typography>
-          <Button variant="outlined" size="small" startIcon={<Add />} onClick={() => { setVaultForm({ ...vaultForm, orgId: null }); setCreateVaultOpen(true); }}>
-            创建密码库
-          </Button>
         </Box>
         {myVaults.length === 0 ? (
-          <Typography color="text.secondary" variant="body2">暂无密码库</Typography>
+          <Typography color="text.secondary" variant="body2">暂无密码库，请在组织中创建密码库</Typography>
         ) : (
           <List>
             {myVaults.map((vault) => (
@@ -241,6 +244,11 @@ export function OrgPage() {
                 secondaryAction={
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                     <Chip label={permLabels[vault.currentUserPermission] ?? vault.currentUserPermission} size="small" color={permColors[vault.currentUserPermission] ?? 'default'} />
+                    <Tooltip title="进入密码库">
+                      <IconButton edge="end" size="small" onClick={() => navigateToVault(vault.id)}>
+                        <VpnKey fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
                     <Tooltip title="删除">
                       <IconButton edge="end" size="small" onClick={(e) => { e.stopPropagation(); handleDeleteVault(vault.id); }}>
                         <Delete fontSize="small" />
@@ -384,13 +392,20 @@ export function OrgPage() {
               <ListItem key={vault.id} sx={{ bgcolor: selectedVault?.id === vault.id ? 'action.selected' : 'background.paper', borderRadius: 2, mb: 1, cursor: 'pointer' }}
                 onClick={() => handleSelectVault(vault)}
                 secondaryAction={
-                  isOwnerOrAdmin ? (
-                    <Tooltip title="删除">
-                      <IconButton edge="end" size="small" onClick={(e) => { e.stopPropagation(); handleDeleteVault(vault.id); }}>
-                        <Delete fontSize="small" />
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    <Tooltip title="进入密码库">
+                      <IconButton edge="end" size="small" onClick={(e) => { e.stopPropagation(); navigateToVault(vault.id); }}>
+                        <VpnKey fontSize="small" />
                       </IconButton>
                     </Tooltip>
-                  ) : undefined
+                    {isOwnerOrAdmin && (
+                      <Tooltip title="删除">
+                        <IconButton edge="end" size="small" onClick={(e) => { e.stopPropagation(); handleDeleteVault(vault.id); }}>
+                          <Delete fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                    )}
+                  </Box>
                 }
               >
                 <ListItemIcon><VpnKey /></ListItemIcon>
@@ -482,7 +497,6 @@ export function OrgPage() {
             <FormControl fullWidth margin="dense">
               <InputLabel>所属组织</InputLabel>
               <Select value={vaultForm.orgId ?? ''} label="所属组织" onChange={(e) => setVaultForm({ ...vaultForm, orgId: e.target.value || null })}>
-                <MenuItem value="">个人密码库</MenuItem>
                 {orgs.map((org) => (
                   <MenuItem key={org.id} value={org.id}>{org.name}</MenuItem>
                 ))}

@@ -14,13 +14,14 @@ import {
   AutoAwesome, FileDownload, FileUpload, Warning,
   Visibility, VisibilityOff,
 } from '@mui/icons-material';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { vaultApi, exportApi, twoFactorApi, authApi } from '../services/api';
 import { getErrorMessage } from '../utils/error';
 import * as XLSX from 'xlsx';
 import { useAuthStore } from '../stores/authStore';
 import { useVaultStore } from '../stores/vaultStore';
 import { useToastStore } from '../stores/toastStore';
+import { useOrgStore } from '../stores/orgStore';
 import { FolderSidebar } from '../components/vault/FolderSidebar';
 import { TagChips } from '../components/vault/TagChips';
 import { TagInput } from '../components/vault/TagInput';
@@ -38,6 +39,7 @@ interface VaultItemRow {
   notes?: string;
   tags: string[];
   folderId: string | null;
+  vaultId: string | null;
   expiresAt?: string | null;
   createdAt: string;
   updatedAt?: string;
@@ -59,8 +61,11 @@ export function VaultPage() {
   const [editForm, setEditForm] = useState({
     title: '', username: '', password: '', url: '', notes: '',
     tags: [] as string[], folderId: null as string | null, expiresAt: '' as string,
+    vaultId: null as string | null,
   });
   const addToast = useToastStore((s) => s.addToast);
+  const { myVaults, loadMyVaults } = useOrgStore();
+  const [selectedVaultId, setSelectedVaultId] = useState<string | null>(() => vaultIdFromUrl);
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const [genAnchorEl, setGenAnchorEl] = useState<null | HTMLElement>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -71,6 +76,8 @@ export function VaultPage() {
   const revealTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const clipboardTimeout = useSettingsStore((s) => s.clipboardTimeout);
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const vaultIdFromUrl = searchParams.get('vaultId');
 
   const {
     folders, selectedFolderId, selectedTag, searchQuery, viewMode,
@@ -86,9 +93,10 @@ export function VaultPage() {
       const params: Record<string, string> = { limit: '200' };
       if (selectedFolderId) params.folderId = selectedFolderId;
       if (selectedTag) params.tag = selectedTag;
+      if (selectedVaultId) params.vaultId = selectedVaultId;
       if (masterPassword) params.masterPassword = masterPassword;
 
-      console.info('[VaultPage] refreshItems() | folderId=%s | tag=%s | decrypt=%s', selectedFolderId ?? '-', selectedTag ?? '-', !!masterPassword);
+      console.info('[VaultPage] refreshItems() | folderId=%s | tag=%s | vaultId=%s | decrypt=%s', selectedFolderId ?? '-', selectedTag ?? '-', selectedVaultId ?? '-', !!masterPassword);
       const { data } = await vaultApi.list(params);
       const items = (data as { success: boolean; data: { items: VaultItemRow[] } }).data?.items ?? [];
       setItems(items);
@@ -97,7 +105,7 @@ export function VaultPage() {
       console.error('[VaultPage] refreshItems 失败:', getErrorMessage(err));
       addToast(`加载密码项失败: ${getErrorMessage(err)}`, 'error');
     }
-  }, [selectedFolderId, selectedTag, masterPassword]);
+  }, [selectedFolderId, selectedTag, selectedVaultId, masterPassword]);
 
   const refreshExpiring = useCallback(async () => {
     try {
@@ -121,9 +129,10 @@ export function VaultPage() {
 
   useEffect(() => {
     if (unlocked) {
+      loadMyVaults().catch(() => {});
       refreshItems();
     }
-  }, [selectedFolderId, selectedTag, refreshItems, unlocked]);
+  }, [selectedFolderId, selectedTag, selectedVaultId, refreshItems, unlocked]);
 
   // 前端搜索和标签过滤
   const filteredItems = useMemo(() => {
@@ -231,6 +240,7 @@ export function VaultPage() {
     setEditForm({
       title: '', username: '', password: '', url: '', notes: '',
       tags: [], folderId: selectedFolderId ?? null, expiresAt: '',
+      vaultId: selectedVaultId,
     });
     setEditDialogOpen(true);
   };
@@ -245,6 +255,7 @@ export function VaultPage() {
       notes: item.notes || '',
       tags: item.tags || [],
       folderId: item.folderId,
+      vaultId: item.vaultId,
       expiresAt: item.expiresAt || '',
     });
     setDialogOpen(false);
@@ -253,6 +264,8 @@ export function VaultPage() {
 
   const handleEditSave = async () => {
     try {
+      console.info('[VaultPage] handleEditSave() | mode=%s | title=%s | tags=%s | vaultId=%s',
+        editingItem ? 'update' : 'create', editForm.title, JSON.stringify(editForm.tags), editForm.vaultId ?? 'personal');
       if (editingItem) {
         // 编辑模式：调用 update API
         await vaultApi.update(editingItem.id, {
@@ -264,6 +277,7 @@ export function VaultPage() {
           notes: editForm.notes || undefined,
           tags: editForm.tags.length > 0 ? editForm.tags : undefined,
           folderId: editForm.folderId,
+          vaultId: editForm.vaultId,
         });
         addToast('密码项已更新');
       } else {
@@ -277,6 +291,7 @@ export function VaultPage() {
           notes: editForm.notes || undefined,
           tags: editForm.tags.length > 0 ? editForm.tags : undefined,
           folderId: editForm.folderId,
+          vaultId: editForm.vaultId,
           expiresAt: editForm.expiresAt || null,
         });
         addToast('密码项已添加');
@@ -587,8 +602,50 @@ export function VaultPage() {
 
   return (
     <Box sx={{ display: 'flex', gap: 3, height: '100%' }}>
-      {/* 左侧文件夹侧栏 */}
-      <FolderSidebar totalCount={items.length} />
+      {/* 左侧栏：密码库选择 + 文件夹 */}
+      <Box sx={{ width: 240, flexShrink: 0 }}>
+        {/* 密码库选择器 */}
+        <Box sx={{ mb: 2 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, px: 1, py: 1.5 }}>
+            <VpnKey fontSize="small" sx={{ color: 'text.secondary' }} />
+            <Typography variant="subtitle2" fontWeight={600} color="text.secondary">
+              密码库
+            </Typography>
+          </Box>
+          <List dense disablePadding>
+            <ListItemButton
+              selected={selectedVaultId === null}
+              onClick={() => setSelectedVaultId(null)}
+              sx={{ borderRadius: 2, mx: 0.5, mb: 0.5 }}
+            >
+              <ListItemIcon sx={{ minWidth: 36 }}>
+                <VpnKey fontSize="small" color={selectedVaultId === null ? 'primary' : 'action'} />
+              </ListItemIcon>
+              <ListItemText
+                primary="全部密码"
+                primaryTypographyProps={{ fontSize: 14 }}
+              />
+            </ListItemButton>
+            {myVaults.map((vault) => (
+              <ListItemButton
+                key={vault.id}
+                selected={selectedVaultId === vault.id}
+                onClick={() => setSelectedVaultId(vault.id)}
+                sx={{ borderRadius: 2, mx: 0.5, mb: 0.5 }}
+              >
+                <ListItemIcon sx={{ minWidth: 36 }}>
+                  <VpnKey fontSize="small" color={selectedVaultId === vault.id ? 'primary' : 'action'} />
+                </ListItemIcon>
+                <ListItemText
+                  primary={vault.name}
+                  primaryTypographyProps={{ fontSize: 14, noWrap: true }}
+                />
+              </ListItemButton>
+            ))}
+          </List>
+        </Box>
+        <FolderSidebar totalCount={items.length} />
+      </Box>
 
       {/* 右侧内容区 */}
       <Box sx={{ flexGrow: 1, minWidth: 0 }}>
@@ -972,9 +1029,29 @@ export function VaultPage() {
             {/* 标签输入 */}
             <TagInput
               value={editForm.tags}
-              onChange={(tags) => setEditForm({ ...editForm, tags })}
+              onChange={(tags) => {
+                console.info('[VaultPage] 标签变更: %s', JSON.stringify(tags));
+                setEditForm({ ...editForm, tags });
+              }}
               label="标签"
             />
+
+            {/* 密码库选择 */}
+            {myVaults.length > 0 && (
+              <FormControl size="small" fullWidth>
+                <InputLabel>密码库</InputLabel>
+                <Select
+                  value={editForm.vaultId ?? ''}
+                  label="密码库"
+                  onChange={(e) => setEditForm({ ...editForm, vaultId: e.target.value || null })}
+                >
+                  <MuiMenuItem value="">个人（默认）</MuiMenuItem>
+                  {myVaults.map((v) => (
+                    <MuiMenuItem key={v.id} value={v.id}>{v.name}</MuiMenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            )}
 
             {/* 过期日期 */}
             <TextField

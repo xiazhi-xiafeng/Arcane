@@ -53,7 +53,7 @@ export function FolderSidebar({ totalCount }: { totalCount?: number }) {
   const totalItems = totalCount ?? folders.reduce((sum, f) => sum + f.itemCount, 0);
 
   return (
-    <Box sx={{ width: 240, flexShrink: 0 }}>
+    <Box sx={{ width: '100%', flexShrink: 0 }}>
       {/* 文件夹标题栏 */}
       <Box sx={{
         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
