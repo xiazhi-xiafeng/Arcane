@@ -411,7 +411,7 @@ export function VaultPage() {
   const handleExportConfirm = async () => {
     try {
       console.log('[VaultPage] 开始导出数据, format=%s, plaintext=%s, vaultId=%s', exportFormat, exportPlaintext, selectedVaultId ?? '个人');
-      const { data } = await exportApi.export(masterPassword!, selectedVaultId || undefined);
+      const { data } = await exportApi.export(masterPassword!, selectedVaultId || undefined, exportPlaintext);
       const exportData = (data as { success: boolean; data: object }).data;
 
       if (exportFormat === 'xlsx') {
@@ -1077,9 +1077,11 @@ export function VaultPage() {
                 onChange={(e) => setEditForm({ ...editForm, folderId: e.target.value || null })}
               >
                 <MuiMenuItem value="">未分类</MuiMenuItem>
-                {folders.map((f) => (
-                  <MuiMenuItem key={f.id} value={f.id}>{f.name}</MuiMenuItem>
-                ))}
+                {folders
+                  .filter((f) => selectedVaultId ? f.vaultId === selectedVaultId : !f.vaultId)
+                  .map((f) => (
+                    <MuiMenuItem key={f.id} value={f.id}>{f.name}</MuiMenuItem>
+                  ))}
               </Select>
             </FormControl>
 

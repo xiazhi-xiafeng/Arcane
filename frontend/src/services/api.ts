@@ -137,10 +137,8 @@ export const settingsApi = {
 
 // Folder API
 export const folderApi = {
-  list: (params?: { vaultId?: string }) => {
-    const query = params?.vaultId !== undefined ? `?vaultId=${params.vaultId}` : '';
-    return api.get(`/folders${query}`);
-  },
+  list: (params?: { vaultId?: string }) =>
+    api.get('/folders', { params }),
 
   create: (data: { name: string; icon?: string; color?: string; vaultId?: string | null }) =>
     api.post('/folders', data),
@@ -161,8 +159,8 @@ export const tagApi = {
 
 // Export/Import API
 export const exportApi = {
-  export: (masterPassword: string, vaultId?: string) =>
-    api.get('/vault/export', { params: { masterPassword, vaultId } }),
+  export: (masterPassword: string, vaultId?: string, plaintext?: boolean) =>
+    api.get('/vault/export', { params: { masterPassword, vaultId, plaintext } }),
 
   import: (masterPassword: string, data: object, vaultId?: string) =>
     api.post('/vault/import', { masterPassword, data, vaultId }),

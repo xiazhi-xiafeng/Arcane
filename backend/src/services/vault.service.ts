@@ -857,8 +857,8 @@ export class VaultService {
   // ─── 导出/导入 ───
 
   /** 导出所有数据（需 masterPassword 解密） */
-  async exportAll(userId: string, masterPassword: string, vaultId?: string): Promise<object> {
-    console.info('[Vault-Service] exportAll() 开始 | userId=%s | vaultId=%s', userId, vaultId ?? '个人');
+  async exportAll(userId: string, masterPassword: string, vaultId?: string, plaintext?: boolean): Promise<object> {
+    console.info('[Vault-Service] exportAll() 开始 | userId=%s | vaultId=%s | plaintext=%s', userId, vaultId ?? '个人', plaintext ?? false);
     const db = getDb();
 
     // 获取文件夹：个人视图获取 vaultId 为 null 的，组织视图获取指定 vaultId 的
@@ -891,50 +891,86 @@ export class VaultService {
       .where(itemWhereCondition)
       .all();
 
+    console.info('[Vault-Service] exportAll() 查询完成 | folders=%d | items=%d', folderRows.length, itemRows.length);
+
     // 构建文件夹 ID → 名称 映射
     const folderIdToName = new Map<string, string>();
     for (const f of folderRows) {
       folderIdToName.set(f.id, f.name);
     }
 
-    // 解密所有密码项，然后用导出密钥重新加密
-    const items = [];
+    // 解密所有密码项
+    const decryptedItems = [];
     for (const row of itemRows) {
       try {
-        const encrypted = this.unpackEncrypted(row.title);
-        const shards = encrypted.shamirShards.slice(0, 3);
-        const title = await decryptPipeline(encrypted, masterPassword, shards);
-
-        const passEnc = this.unpackEncrypted(row.password);
-        const passShards = passEnc.shamirShards.slice(0, 3);
-        const password = await decryptPipeline(passEnc, masterPassword, passShards);
-
-        let username: string | undefined;
-        if (row.username) {
-          const ue = this.unpackEncrypted(row.username);
-          username = await decryptPipeline(ue, masterPassword, ue.shamirShards.slice(0, 3));
+        // 确定解密密钥：有 vaultId 的项优先用 vault key，失败回退到 masterPassword
+        let decryptionKey = masterPassword;
+        let usedVaultKey = false;
+        if (row.vaultId) {
+          try {
+            const vaultKey = await this.getVaultKey(row.vaultId);
+            decryptionKey = vaultKey;
+            usedVaultKey = true;
+          } catch {
+            console.warn('[Export] 获取 vault key 失败，使用 masterPassword | itemId=%s', row.id);
+          }
         }
 
-        let url: string | undefined;
-        if (row.url) {
-          const ue = this.unpackEncrypted(row.url);
-          url = await decryptPipeline(ue, masterPassword, ue.shamirShards.slice(0, 3));
-        }
+        const tryDecrypt = async (key: string): Promise<{
+          title: string; password: string; username?: string; url?: string; notes?: string;
+        }> => {
+          const encrypted = this.unpackEncrypted(row.title);
+          const title = await decryptPipeline(encrypted, key, encrypted.shamirShards.slice(0, 3));
 
-        let notes: string | undefined;
-        if (row.notes) {
-          const ne = this.unpackEncrypted(row.notes);
-          notes = await decryptPipeline(ne, masterPassword, ne.shamirShards.slice(0, 3));
+          const passEnc = this.unpackEncrypted(row.password);
+          const password = await decryptPipeline(passEnc, key, passEnc.shamirShards.slice(0, 3));
+
+          let username: string | undefined;
+          if (row.username) {
+            const ue = this.unpackEncrypted(row.username);
+            username = await decryptPipeline(ue, key, ue.shamirShards.slice(0, 3));
+          }
+
+          let url: string | undefined;
+          if (row.url) {
+            const ue = this.unpackEncrypted(row.url);
+            url = await decryptPipeline(ue, key, ue.shamirShards.slice(0, 3));
+          }
+
+          let notes: string | undefined;
+          if (row.notes) {
+            const ne = this.unpackEncrypted(row.notes);
+            notes = await decryptPipeline(ne, key, ne.shamirShards.slice(0, 3));
+          }
+
+          return { title, password, username, url, notes };
+        };
+
+        let decrypted: Awaited<ReturnType<typeof tryDecrypt>>;
+        try {
+          decrypted = await tryDecrypt(decryptionKey);
+        } catch (decryptErr) {
+          // vault key 解密失败，回退到 masterPassword
+          if (usedVaultKey) {
+            console.info('[Export] vault key 解密失败，回退 masterPassword | itemId=%s', row.id);
+            try {
+              decrypted = await tryDecrypt(masterPassword);
+            } catch {
+              throw decryptErr;
+            }
+          } else {
+            throw decryptErr;
+          }
         }
 
         const tags = this.parseTagsSafely(row.tags, row.id);
 
-        items.push({
-          title,
-          username,
-          password,
-          url,
-          notes,
+        decryptedItems.push({
+          title: decrypted.title,
+          username: decrypted.username,
+          password: decrypted.password,
+          url: decrypted.url,
+          notes: decrypted.notes,
           tags,
           folderName: row.folderId ? (folderIdToName.get(row.folderId) ?? null) : null,
           createdAt: row.createdAt,
@@ -944,9 +980,25 @@ export class VaultService {
       }
     }
 
-    // 用导出密钥重新加密敏感字段
+    if (plaintext) {
+      // 明文导出：直接返回解密后的数据
+      return {
+        version: 1,
+        encrypted: false,
+        exportedAt: new Date().toISOString(),
+        folders: folderRows.map((f) => ({
+          name: f.name,
+          icon: f.icon,
+          color: f.color,
+          sortOrder: f.sortOrder,
+        })),
+        items: decryptedItems,
+      };
+    }
+
+    // 加密导出：用 masterPassword 重新加密敏感字段
     const encItems = [];
-    for (const item of items) {
+    for (const item of decryptedItems) {
       const encTitle = await encryptPipeline(item.title, masterPassword);
       const encPassword = await encryptPipeline(item.password, masterPassword);
       const encUsername = item.username ? await encryptPipeline(item.username, masterPassword) : null;

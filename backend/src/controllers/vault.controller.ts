@@ -281,7 +281,7 @@ export async function getExpiring(req: AuthRequest, res: Response): Promise<void
 
 export async function exportItems(req: AuthRequest, res: Response): Promise<void> {
   try {
-    const { masterPassword, vaultId } = req.query;
+    const { masterPassword, vaultId, plaintext } = req.query;
     if (!masterPassword || typeof masterPassword !== 'string') {
       res.status(400).json({
         success: false,
@@ -290,8 +290,9 @@ export async function exportItems(req: AuthRequest, res: Response): Promise<void
       return;
     }
 
-    console.log(`[Export] 用户 ${req.userId} 开始导出数据 | vaultId=${vaultId ?? '个人'}`);
-    const data = await vaultService.exportAll(req.userId!, masterPassword, vaultId as string | undefined);
+    const isPlaintext = plaintext === 'true';
+    console.log(`[Export] 用户 ${req.userId} 开始导出数据 | vaultId=${vaultId ?? '个人'} | plaintext=${isPlaintext}`);
+    const data = await vaultService.exportAll(req.userId!, masterPassword, vaultId as string | undefined, isPlaintext);
     console.log(`[Export] 导出完成, 用户=${req.userId}`);
 
     await auditService.log(req.userId!, 'EXPORT', {
