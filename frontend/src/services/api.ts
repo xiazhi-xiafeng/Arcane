@@ -100,7 +100,10 @@ export const vaultApi = {
     folderId?: string | null;
     vaultId?: string | null;
     expiresAt?: string | null;
-  }) => api.post('/vault/items', data),
+  }) => {
+    console.info('[vaultApi] create | title=%s | vaultId=%s | tags=%s', data.title, data.vaultId ?? 'personal', JSON.stringify(data.tags));
+    return api.post('/vault/items', data);
+  },
 
   update: (id: string, data: {
     masterPassword: string;
@@ -112,7 +115,10 @@ export const vaultApi = {
     tags?: string[];
     folderId?: string | null;
     vaultId?: string | null;
-  }) => api.put(`/vault/items/${id}`, data),
+  }) => {
+    console.info('[vaultApi] update | id=%s | vaultId=%s | tags=%s', id, data.vaultId ?? 'personal', JSON.stringify(data.tags));
+    return api.put(`/vault/items/${id}`, data);
+  },
 
   delete: (id: string) => api.delete(`/vault/items/${id}`),
 

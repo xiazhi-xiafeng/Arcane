@@ -234,23 +234,26 @@ export function OrgPage() {
       <Box sx={{ mt: 4 }}>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
           <Typography variant="h6" sx={{ fontWeight: 600 }}>我的密码库</Typography>
+          <Button variant="outlined" size="small" startIcon={<Add />} onClick={() => { setVaultForm({ ...vaultForm, orgId: null }); setCreateVaultOpen(true); }}>
+            创建个人密码库
+          </Button>
         </Box>
         {myVaults.length === 0 ? (
-          <Typography color="text.secondary" variant="body2">暂无密码库，请在组织中创建密码库</Typography>
+          <Typography color="text.secondary" variant="body2">暂无密码库，点击上方按钮创建个人密码库</Typography>
         ) : (
           <List>
             {myVaults.map((vault) => (
               <ListItem key={vault.id} sx={{ bgcolor: 'background.paper', borderRadius: 2, mb: 1 }}
                 secondaryAction={
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                     <Chip label={permLabels[vault.currentUserPermission] ?? vault.currentUserPermission} size="small" color={permColors[vault.currentUserPermission] ?? 'default'} />
                     <Tooltip title="进入密码库">
-                      <IconButton edge="end" size="small" onClick={() => navigateToVault(vault.id)}>
+                      <IconButton size="small" onClick={() => navigateToVault(vault.id)}>
                         <VpnKey fontSize="small" />
                       </IconButton>
                     </Tooltip>
                     <Tooltip title="删除">
-                      <IconButton edge="end" size="small" onClick={(e) => { e.stopPropagation(); handleDeleteVault(vault.id); }}>
+                      <IconButton size="small" onClick={(e) => { e.stopPropagation(); handleDeleteVault(vault.id); }}>
                         <Delete fontSize="small" />
                       </IconButton>
                     </Tooltip>
@@ -260,7 +263,7 @@ export function OrgPage() {
                 <ListItemIcon><VpnKey /></ListItemIcon>
                 <ListItemText
                   primary={vault.name}
-                  secondary={vault.orgId ? `组织密码库` : '个人密码库'}
+                  secondary={vault.orgId ? '组织密码库' : '个人密码库'}
                 />
               </ListItem>
             ))}
@@ -392,15 +395,16 @@ export function OrgPage() {
               <ListItem key={vault.id} sx={{ bgcolor: selectedVault?.id === vault.id ? 'action.selected' : 'background.paper', borderRadius: 2, mb: 1, cursor: 'pointer' }}
                 onClick={() => handleSelectVault(vault)}
                 secondaryAction={
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                    <Chip label={permLabels[vault.currentUserPermission] ?? vault.currentUserPermission} size="small" color={permColors[vault.currentUserPermission] ?? 'default'} />
                     <Tooltip title="进入密码库">
-                      <IconButton edge="end" size="small" onClick={(e) => { e.stopPropagation(); navigateToVault(vault.id); }}>
+                      <IconButton size="small" onClick={(e) => { e.stopPropagation(); navigateToVault(vault.id); }}>
                         <VpnKey fontSize="small" />
                       </IconButton>
                     </Tooltip>
                     {isOwnerOrAdmin && (
                       <Tooltip title="删除">
-                        <IconButton edge="end" size="small" onClick={(e) => { e.stopPropagation(); handleDeleteVault(vault.id); }}>
+                        <IconButton size="small" onClick={(e) => { e.stopPropagation(); handleDeleteVault(vault.id); }}>
                           <Delete fontSize="small" />
                         </IconButton>
                       </Tooltip>
@@ -410,7 +414,6 @@ export function OrgPage() {
               >
                 <ListItemIcon><VpnKey /></ListItemIcon>
                 <ListItemText primary={vault.name} secondary={vault.description} />
-                <Chip label={permLabels[vault.currentUserPermission] ?? vault.currentUserPermission} size="small" color={permColors[vault.currentUserPermission]} sx={{ mr: 2 }} />
               </ListItem>
             ))}
           </List>
@@ -497,6 +500,7 @@ export function OrgPage() {
             <FormControl fullWidth margin="dense">
               <InputLabel>所属组织</InputLabel>
               <Select value={vaultForm.orgId ?? ''} label="所属组织" onChange={(e) => setVaultForm({ ...vaultForm, orgId: e.target.value || null })}>
+                <MenuItem value="">个人密码库</MenuItem>
                 {orgs.map((org) => (
                   <MenuItem key={org.id} value={org.id}>{org.name}</MenuItem>
                 ))}

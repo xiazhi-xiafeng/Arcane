@@ -65,6 +65,9 @@ export function VaultPage() {
   });
   const addToast = useToastStore((s) => s.addToast);
   const { myVaults, loadMyVaults } = useOrgStore();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const vaultIdFromUrl = searchParams.get('vaultId');
   const [selectedVaultId, setSelectedVaultId] = useState<string | null>(() => vaultIdFromUrl);
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const [genAnchorEl, setGenAnchorEl] = useState<null | HTMLElement>(null);
@@ -75,9 +78,6 @@ export function VaultPage() {
   const [revealedItems, setRevealedItems] = useState<Set<string>>(new Set());
   const revealTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const clipboardTimeout = useSettingsStore((s) => s.clipboardTimeout);
-  const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const vaultIdFromUrl = searchParams.get('vaultId');
 
   const {
     folders, selectedFolderId, selectedTag, searchQuery, viewMode,
@@ -127,9 +127,16 @@ export function VaultPage() {
     }
   }, [unlocked]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 首次解锁时加载密码库列表
   useEffect(() => {
     if (unlocked) {
       loadMyVaults().catch(() => {});
+    }
+  }, [unlocked, loadMyVaults]);
+
+  // 筛选条件变化时刷新密码项
+  useEffect(() => {
+    if (unlocked) {
       refreshItems();
     }
   }, [selectedFolderId, selectedTag, selectedVaultId, refreshItems, unlocked]);
@@ -613,6 +620,7 @@ export function VaultPage() {
             </Typography>
           </Box>
           <List dense disablePadding>
+            {/* 个人密码 */}
             <ListItemButton
               selected={selectedVaultId === null}
               onClick={() => setSelectedVaultId(null)}
@@ -622,26 +630,61 @@ export function VaultPage() {
                 <VpnKey fontSize="small" color={selectedVaultId === null ? 'primary' : 'action'} />
               </ListItemIcon>
               <ListItemText
-                primary="全部密码"
+                primary="个人密码"
                 primaryTypographyProps={{ fontSize: 14 }}
               />
             </ListItemButton>
-            {myVaults.map((vault) => (
-              <ListItemButton
-                key={vault.id}
-                selected={selectedVaultId === vault.id}
-                onClick={() => setSelectedVaultId(vault.id)}
-                sx={{ borderRadius: 2, mx: 0.5, mb: 0.5 }}
-              >
-                <ListItemIcon sx={{ minWidth: 36 }}>
-                  <VpnKey fontSize="small" color={selectedVaultId === vault.id ? 'primary' : 'action'} />
-                </ListItemIcon>
-                <ListItemText
-                  primary={vault.name}
-                  primaryTypographyProps={{ fontSize: 14, noWrap: true }}
-                />
-              </ListItemButton>
-            ))}
+            {/* 组织密码库分组 */}
+            {(() => {
+              const orgVaults = myVaults.filter((v) => v.orgId);
+              const personalVaults = myVaults.filter((v) => !v.orgId);
+              return (
+                <>
+                  {personalVaults.length > 0 && (
+                    <Box sx={{ mt: 1 }}>
+                      <Typography variant="caption" color="text.secondary" sx={{ px: 2 }}>个人密码库</Typography>
+                      {personalVaults.map((vault) => (
+                        <ListItemButton
+                          key={vault.id}
+                          selected={selectedVaultId === vault.id}
+                          onClick={() => setSelectedVaultId(vault.id)}
+                          sx={{ borderRadius: 2, mx: 0.5, mb: 0.5 }}
+                        >
+                          <ListItemIcon sx={{ minWidth: 36 }}>
+                            <VpnKey fontSize="small" color={selectedVaultId === vault.id ? 'primary' : 'action'} />
+                          </ListItemIcon>
+                          <ListItemText
+                            primary={vault.name}
+                            primaryTypographyProps={{ fontSize: 14, noWrap: true }}
+                          />
+                        </ListItemButton>
+                      ))}
+                    </Box>
+                  )}
+                  {orgVaults.length > 0 && (
+                    <Box sx={{ mt: 1 }}>
+                      <Typography variant="caption" color="text.secondary" sx={{ px: 2 }}>组织密码库</Typography>
+                      {orgVaults.map((vault) => (
+                        <ListItemButton
+                          key={vault.id}
+                          selected={selectedVaultId === vault.id}
+                          onClick={() => setSelectedVaultId(vault.id)}
+                          sx={{ borderRadius: 2, mx: 0.5, mb: 0.5 }}
+                        >
+                          <ListItemIcon sx={{ minWidth: 36 }}>
+                            <VpnKey fontSize="small" color={selectedVaultId === vault.id ? 'primary' : 'action'} />
+                          </ListItemIcon>
+                          <ListItemText
+                            primary={vault.name}
+                            primaryTypographyProps={{ fontSize: 14, noWrap: true }}
+                          />
+                        </ListItemButton>
+                      ))}
+                    </Box>
+                  )}
+                </>
+              );
+            })()}
           </List>
         </Box>
         <FolderSidebar totalCount={items.length} />
