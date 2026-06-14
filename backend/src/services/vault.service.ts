@@ -985,6 +985,7 @@ export class VaultService {
       return {
         version: 1,
         encrypted: false,
+        sourceVaultId: vaultId ?? null,
         exportedAt: new Date().toISOString(),
         folders: folderRows.map((f) => ({
           name: f.name,
@@ -1020,6 +1021,7 @@ export class VaultService {
     return {
       version: 2,
       encrypted: true,
+      sourceVaultId: vaultId ?? null,
       exportedAt: new Date().toISOString(),
       folders: folderRows.map((f) => ({
         name: f.name,
@@ -1056,6 +1058,14 @@ export class VaultService {
     const db = getDb();
     const now = new Date().toISOString();
     const isEncrypted = data.encrypted === true && (data.version ?? 1) >= 2;
+
+    // 校验导入来源与目标是否匹配
+    const sourceVaultId = (data as { sourceVaultId?: string | null }).sourceVaultId;
+    const targetIsOrg = !!vaultId;
+    const sourceIsOrg = !!sourceVaultId;
+    if (sourceIsOrg && !targetIsOrg) {
+      throw new Error('ORG_EXPORT_CANNOT_IMPORT_TO_PERSONAL');
+    }
 
     // 组织密码库导入：验证权限
     if (vaultId) {
@@ -1125,16 +1135,48 @@ export class VaultService {
       .where(existingItemsCondition)
       .all();
 
+    // 获取 vault key（如果导入到组织密码库）
+    let vaultKey: string | null = null;
+    if (vaultId) {
+      try {
+        vaultKey = await this.getVaultKey(vaultId);
+        console.info('[Import] 获取 vault key 成功 | vaultId=%s', vaultId);
+      } catch (err) {
+        console.warn('[Import] 获取 vault key 失败 | vaultId=%s | error=%s', vaultId, err instanceof Error ? err.message : String(err));
+      }
+    }
+
     // 构建去重 key 集合：需要解密已有项的 title 和 username 来比较
     const existingItemKeys = new Map<string, string>(); // key "title::username" → itemId
     for (const row of existingItems) {
       try {
+        // 确定解密密钥：组织密码项用 vault key，个人项用 masterPassword
+        const decryptKey = vaultKey || masterPassword;
         const titlePacket = this.unpackEncrypted(row.title);
-        const decTitle = await decryptPipeline(titlePacket, masterPassword, titlePacket.shamirShards.slice(0, 3));
+        let decTitle = '';
+        try {
+          decTitle = await decryptPipeline(titlePacket, decryptKey, titlePacket.shamirShards.slice(0, 3));
+        } catch {
+          // vault key 解密失败，回退到 masterPassword
+          if (vaultKey) {
+            decTitle = await decryptPipeline(titlePacket, masterPassword, titlePacket.shamirShards.slice(0, 3));
+          } else {
+            throw new Error('解密失败');
+          }
+        }
+
         let decUsername = '';
         if (row.username) {
           const uPacket = this.unpackEncrypted(row.username);
-          decUsername = await decryptPipeline(uPacket, masterPassword, uPacket.shamirShards.slice(0, 3));
+          try {
+            decUsername = await decryptPipeline(uPacket, decryptKey, uPacket.shamirShards.slice(0, 3));
+          } catch {
+            if (vaultKey) {
+              decUsername = await decryptPipeline(uPacket, masterPassword, uPacket.shamirShards.slice(0, 3));
+            } else {
+              throw new Error('解密失败');
+            }
+          }
         }
         const key = `${decTitle}::${decUsername}`;
         existingItemKeys.set(key, row.id);
@@ -1190,6 +1232,9 @@ export class VaultService {
 
           const dedupeKey = `${decTitle}::${decUsername ?? ''}`;
 
+          // 确定加密密钥：组织密码库用 vault key，个人用 masterPassword
+          const encryptKey = vaultKey || masterPassword;
+
           // 重建文件夹关联：通过名称匹配到 ID
           const newFolderId = item.folderName
             ? (folderNameToId.get(item.folderName) ?? null)
@@ -1198,8 +1243,8 @@ export class VaultService {
           if (existingItemKeys.has(dedupeKey)) {
             // 已存在：更新
             const existingId = existingItemKeys.get(dedupeKey)!;
-            const encTitle = await encryptPipeline(decTitle, masterPassword);
-            const encPassword = await encryptPipeline(decPassword, masterPassword);
+            const encTitle = await encryptPipeline(decTitle, encryptKey);
+            const encPassword = await encryptPipeline(decPassword, encryptKey);
 
             const updates: Record<string, unknown> = {
               updatedAt: now,
@@ -1215,17 +1260,17 @@ export class VaultService {
 
             if (decUsername !== undefined) {
               updates.username = decUsername
-                ? JSON.stringify(await encryptPipeline(decUsername, masterPassword))
+                ? JSON.stringify(await encryptPipeline(decUsername, encryptKey))
                 : null;
             }
             if (decUrl !== undefined) {
               updates.url = decUrl
-                ? JSON.stringify(await encryptPipeline(decUrl, masterPassword))
+                ? JSON.stringify(await encryptPipeline(decUrl, encryptKey))
                 : null;
             }
             if (decNotes !== undefined) {
               updates.notes = decNotes
-                ? JSON.stringify(await encryptPipeline(decNotes, masterPassword))
+                ? JSON.stringify(await encryptPipeline(decNotes, encryptKey))
                 : null;
             }
             if (item.tags !== undefined) {
@@ -1237,8 +1282,8 @@ export class VaultService {
             console.info('[Import] 更新已有项: %s (id=%s)', decTitle, existingId);
           } else {
             // 不存在：创建新项
-            const encTitle = await encryptPipeline(decTitle, masterPassword);
-            const encPassword = await encryptPipeline(decPassword, masterPassword);
+            const encTitle = await encryptPipeline(decTitle, encryptKey);
+            const encPassword = await encryptPipeline(decPassword, encryptKey);
 
             const id = generateId();
 
@@ -1249,14 +1294,14 @@ export class VaultService {
               folderId: newFolderId,
               title: JSON.stringify(encTitle),
               username: decUsername
-                ? JSON.stringify(await encryptPipeline(decUsername, masterPassword))
+                ? JSON.stringify(await encryptPipeline(decUsername, encryptKey))
                 : null,
               password: JSON.stringify(encPassword),
               url: decUrl
-                ? JSON.stringify(await encryptPipeline(decUrl, masterPassword))
+                ? JSON.stringify(await encryptPipeline(decUrl, encryptKey))
                 : null,
               notes: decNotes
-                ? JSON.stringify(await encryptPipeline(decNotes, masterPassword))
+                ? JSON.stringify(await encryptPipeline(decNotes, encryptKey))
                 : null,
               tags: item.tags ? JSON.stringify(item.tags) : null,
               encryptionVersion: 1,

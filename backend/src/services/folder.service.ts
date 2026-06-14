@@ -33,8 +33,8 @@ export class FolderService {
       // 查询个人文件夹（vaultId IS NULL）
       whereCondition = and(eq(folders.userId, userId), isNull(folders.vaultId));
     } else if (vaultId) {
-      // 查询指定密码库的文件夹
-      whereCondition = and(eq(folders.userId, userId), eq(folders.vaultId, vaultId));
+      // 查询指定密码库的文件夹：不限制 userId，因为组织文件夹由创建者创建但所有成员可见
+      whereCondition = eq(folders.vaultId, vaultId);
     } else {
       // 查询所有文件夹
       whereCondition = eq(folders.userId, userId);
@@ -46,18 +46,24 @@ export class FolderService {
       .where(whereCondition)
       .orderBy(asc(folders.sortOrder));
 
-    // 批量统计所有文件夹的密码项数量（避免 N+1 查询）
+    // 批量统计文件夹的密码项数量
+    // 个人视图：统计 userId 匹配且 vaultId 为 null 的项
+    // 组织视图：统计 vaultId 匹配的项（不限制 userId，因为组织密码项可能由其他成员创建）
+    let itemCountCondition;
+    if (vaultId) {
+      itemCountCondition = and(eq(vaultItems.vaultId, vaultId), isNull(vaultItems.deletedAt));
+    } else if (vaultId === null) {
+      itemCountCondition = and(eq(vaultItems.userId, userId), isNull(vaultItems.vaultId), isNull(vaultItems.deletedAt));
+    } else {
+      itemCountCondition = and(eq(vaultItems.userId, userId), isNull(vaultItems.deletedAt));
+    }
+
     const allItems = db
       .select({
         folderId: vaultItems.folderId,
       })
       .from(vaultItems)
-      .where(
-        and(
-          eq(vaultItems.userId, userId),
-          isNull(vaultItems.deletedAt),
-        ),
-      )
+      .where(itemCountCondition)
       .all();
 
     const countMap = new Map<string, number>();

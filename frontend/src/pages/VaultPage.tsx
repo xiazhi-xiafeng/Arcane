@@ -5,7 +5,7 @@ import {
   List, ListItem, ListItemButton, ListItemText, ListItemIcon,
   InputAdornment, Tooltip, Alert, CircularProgress,
   Menu, MenuItem, Divider, Chip, Select, MenuItem as MuiMenuItem,
-  FormControl, InputLabel, Switch, FormControlLabel,
+  FormControl, InputLabel,
 } from '@mui/material';
 import {
   Add, Search, ContentCopy, Delete, Edit, Lock,
@@ -411,7 +411,7 @@ export function VaultPage() {
   const handleExportConfirm = async () => {
     try {
       console.log('[VaultPage] 开始导出数据, format=%s, plaintext=%s, vaultId=%s', exportFormat, exportPlaintext, selectedVaultId ?? '个人');
-      const { data } = await exportApi.export(masterPassword!, selectedVaultId || undefined, exportPlaintext);
+      const { data } = await exportApi.export(masterPassword!, selectedVaultId || undefined, exportFormat === 'xlsx' ? true : exportPlaintext);
       const exportData = (data as { success: boolean; data: object }).data;
 
       if (exportFormat === 'xlsx') {
@@ -565,7 +565,12 @@ export function VaultPage() {
       await Promise.all([refreshAll(), refreshItems()]);
     } catch (err) {
       console.error('[VaultPage] 导入失败:', getErrorMessage(err));
-      addToast(`导入失败: ${getErrorMessage(err)}`, 'error');
+      const msg = getErrorMessage(err);
+      if (msg.includes('ORG_EXPORT_CANNOT_IMPORT_TO_PERSONAL')) {
+        addToast('组织密码库导出的数据不能导入到个人密码库', 'error');
+      } else {
+        addToast(`导入失败: ${msg}`, 'error');
+      }
     }
 
     // 重置 input 以便同一文件可再次选择
@@ -1194,52 +1199,37 @@ export function VaultPage() {
 
             {exportFormat === 'xlsx' && (
               <>
-                {/* 明文选项 */}
-                <FormControlLabel
-                  control={<Switch checked={exportPlaintext} onChange={(e) => setExportPlaintext(e.target.checked)} />}
-                  label="导出明文密码"
-                  sx={{ mb: 1 }}
-                />
-                {exportPlaintext && (
+                <Alert severity="info" sx={{ mb: 2 }}>
+                  Excel 格式始终以明文导出密码，请妥善保管导出文件。
+                </Alert>
+                {export2faStatus?.enabled ? (
                   <>
-                    {export2faStatus?.enabled ? (
-                      <>
-                        <Alert severity="warning" sx={{ mb: 2 }}>
-                          明文导出将暴露所有密码，需要通过双因素认证 (2FA) 验证才能继续。
-                        </Alert>
-                        {!export2faVerified ? (
-                          <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
-                            <TextField
-                              label="2FA 验证码"
-                              value={export2faCode}
-                              onChange={(e) => setExport2faCode(e.target.value)}
-                              size="small"
-                              sx={{ width: 150 }}
-                              inputProps={{ maxLength: 6 }}
-                            />
-                            <Button
-                              variant="contained"
-                              onClick={handleExport2faVerify}
-                              disabled={export2faCode.length !== 6}
-                              sx={{ textTransform: 'none' }}
-                            >
-                              验证
-                            </Button>
-                          </Box>
-                        ) : (
-                          <Alert severity="success">2FA 验证已通过，可以明文导出。</Alert>
-                        )}
-                      </>
+                    {!export2faVerified ? (
+                      <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+                        <TextField
+                          label="2FA 验证码"
+                          value={export2faCode}
+                          onChange={(e) => setExport2faCode(e.target.value)}
+                          size="small"
+                          sx={{ width: 150 }}
+                          inputProps={{ maxLength: 6 }}
+                        />
+                        <Button
+                          variant="contained"
+                          onClick={handleExport2faVerify}
+                          disabled={export2faCode.length !== 6}
+                          sx={{ textTransform: 'none' }}
+                        >
+                          验证
+                        </Button>
+                      </Box>
                     ) : (
-                      <Alert severity="error">
-                        明文导出需要启用双因素认证 (2FA)。请先在设置页面启用 2FA。
-                      </Alert>
+                      <Alert severity="success">2FA 验证已通过，可以导出。</Alert>
                     )}
                   </>
-                )}
-                {!exportPlaintext && (
-                  <Alert severity="info" sx={{ mb: 2 }}>
-                    密码将以加密形式导出，需要主密码才能查看。
+                ) : (
+                  <Alert severity="error">
+                    Excel 导出需要启用双因素认证 (2FA)。请先在设置页面启用 2FA。
                   </Alert>
                 )}
               </>
@@ -1251,7 +1241,7 @@ export function VaultPage() {
           <Button
             variant="contained"
             onClick={handleExportConfirm}
-            disabled={exportFormat === 'xlsx' && exportPlaintext && !export2faVerified}
+            disabled={exportFormat === 'xlsx' && !export2faVerified}
             sx={{ textTransform: 'none' }}
           >
             导出
