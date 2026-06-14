@@ -891,7 +891,8 @@ export class VaultService {
       .where(itemWhereCondition)
       .all();
 
-    console.info('[Vault-Service] exportAll() 查询完成 | folders=%d | items=%d', folderRows.length, itemRows.length);
+    console.info('[Vault-Service] exportAll() 查询完成 | folders=%d | items=%d | vaultId=%s | plaintext=%s',
+      folderRows.length, itemRows.length, vaultId ?? '个人', String(plaintext));
 
     // 构建文件夹 ID → 名称 映射
     const folderIdToName = new Map<string, string>();
@@ -1063,8 +1064,14 @@ export class VaultService {
     const sourceVaultId = (data as { sourceVaultId?: string | null }).sourceVaultId;
     const targetIsOrg = !!vaultId;
     const sourceIsOrg = !!sourceVaultId;
+    console.info('[Import] 来源校验 | sourceVaultId=%s | targetVaultId=%s | sourceIsOrg=%s | targetIsOrg=%s',
+      sourceVaultId ?? 'null', vaultId ?? '个人', sourceIsOrg, targetIsOrg);
     if (sourceIsOrg && !targetIsOrg) {
+      console.warn('[Import] 拒绝导入：组织密码库导出的数据不能导入到个人密码库 | sourceVaultId=%s', sourceVaultId);
       throw new Error('ORG_EXPORT_CANNOT_IMPORT_TO_PERSONAL');
+    }
+    if (sourceIsOrg && targetIsOrg && sourceVaultId !== vaultId) {
+      console.info('[Import] 跨组织导入：来源 vaultId=%s → 目标 vaultId=%s，允许但注意数据归属', sourceVaultId, vaultId);
     }
 
     // 组织密码库导入：验证权限
@@ -1076,7 +1083,8 @@ export class VaultService {
     // 获取已有文件夹，用于去重
     let folderWhereCondition;
     if (vaultId) {
-      folderWhereCondition = and(eq(folders.userId, userId), eq(folders.vaultId, vaultId));
+      // 组织密码库：不限制 userId，因为组织文件夹对所有成员可见
+      folderWhereCondition = eq(folders.vaultId, vaultId);
     } else {
       folderWhereCondition = and(eq(folders.userId, userId), isNull(folders.vaultId));
     }
@@ -1087,6 +1095,7 @@ export class VaultService {
       .where(folderWhereCondition)
       .all();
     const existingFolderNames = new Set(existingFolders.map((f) => f.name));
+    console.info('[Import] 已有文件夹 | count=%d | names=%s | vaultId=%s', existingFolders.length, existingFolders.map((f) => f.name).join(','), vaultId ?? '个人');
 
     // 文件夹名称 → ID 映射（含已有 + 新建）
     const folderNameToId = new Map<string, string>();
@@ -1134,6 +1143,7 @@ export class VaultService {
       .from(vaultItems)
       .where(existingItemsCondition)
       .all();
+    console.info('[Import] 已有密码项 | count=%d | vaultId=%s', existingItems.length, vaultId ?? '个人');
 
     // 获取 vault key（如果导入到组织密码库）
     let vaultKey: string | null = null;
@@ -1148,6 +1158,8 @@ export class VaultService {
 
     // 构建去重 key 集合：需要解密已有项的 title 和 username 来比较
     const existingItemKeys = new Map<string, string>(); // key "title::username" → itemId
+    let decryptSuccessCount = 0;
+    let decryptFailCount = 0;
     for (const row of existingItems) {
       try {
         // 确定解密密钥：组织密码项用 vault key，个人项用 masterPassword
@@ -1159,6 +1171,7 @@ export class VaultService {
         } catch {
           // vault key 解密失败，回退到 masterPassword
           if (vaultKey) {
+            console.info('[Import] vault key 解密 title 失败，回退 masterPassword | itemId=%s', row.id);
             decTitle = await decryptPipeline(titlePacket, masterPassword, titlePacket.shamirShards.slice(0, 3));
           } else {
             throw new Error('解密失败');
@@ -1172,6 +1185,7 @@ export class VaultService {
             decUsername = await decryptPipeline(uPacket, decryptKey, uPacket.shamirShards.slice(0, 3));
           } catch {
             if (vaultKey) {
+              console.info('[Import] vault key 解密 username 失败，回退 masterPassword | itemId=%s', row.id);
               decUsername = await decryptPipeline(uPacket, masterPassword, uPacket.shamirShards.slice(0, 3));
             } else {
               throw new Error('解密失败');
@@ -1180,10 +1194,13 @@ export class VaultService {
         }
         const key = `${decTitle}::${decUsername}`;
         existingItemKeys.set(key, row.id);
-      } catch {
-        // 解密失败，跳过
+        decryptSuccessCount++;
+      } catch (err) {
+        decryptFailCount++;
+        console.warn('[Import] 解密已有项失败，跳过去重 | itemId=%s | error=%s', row.id, err instanceof Error ? err.message : String(err));
       }
     }
+    console.info('[Import] 去重 key 构建完成 | success=%d | fail=%d | total=%d | vaultId=%s', decryptSuccessCount, decryptFailCount, existingItems.length, vaultId ?? '个人');
 
     let itemsImported = 0;
     let itemsUpdated = 0;
@@ -1202,6 +1219,7 @@ export class VaultService {
           let decNotes: string | undefined;
 
           if (isEncrypted) {
+            console.info('[Import] 处理加密格式项 | title=%s | vaultId=%s', item.title?.substring(0, 30), vaultId ?? '个人');
             // v2 加密格式：字段是 JSON 序列化的 EncryptedPacket
             const titlePacket = this.unpackEncrypted(item.title);
             decTitle = await decryptPipeline(titlePacket, masterPassword, titlePacket.shamirShards.slice(0, 3));
@@ -1234,6 +1252,8 @@ export class VaultService {
 
           // 确定加密密钥：组织密码库用 vault key，个人用 masterPassword
           const encryptKey = vaultKey || masterPassword;
+          console.info('[Import] 处理项 | title=%s | dedupeKey=%s | encryptKey=%s | vaultId=%s',
+            decTitle.substring(0, 20), dedupeKey.substring(0, 30), vaultKey ? 'vaultKey' : 'masterPassword', vaultId ?? '个人');
 
           // 重建文件夹关联：通过名称匹配到 ID
           const newFolderId = item.folderName
@@ -1319,7 +1339,7 @@ export class VaultService {
             itemsImported++;
           }
         } catch (err) {
-          console.warn(`[Import] 跳过导入失败的项: "${item.title}"`, err);
+          console.warn('[Import] 跳过导入失败的项 | title=%s | error=%s | vaultId=%s', item.title?.substring(0, 30), err instanceof Error ? err.message : String(err), vaultId ?? '个人');
           itemsSkipped++;
         }
       }

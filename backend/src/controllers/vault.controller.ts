@@ -353,6 +353,21 @@ export async function importItems(req: AuthRequest, res: Response): Promise<void
     res.json({ success: true, data: result });
   } catch (err) {
     console.error('[Import] 导入失败:', err);
+    const message = err instanceof Error ? err.message : '';
+    if (message === 'ORG_EXPORT_CANNOT_IMPORT_TO_PERSONAL') {
+      res.status(400).json({
+        success: false,
+        error: { code: 'ORG_EXPORT_CANNOT_IMPORT_TO_PERSONAL', message: '组织密码库导出的数据不能导入到个人密码库' },
+      });
+      return;
+    }
+    if (message === 'VAULT_NOT_FOUND' || message === 'VAULT_KEY_DECRYPT_FAILED') {
+      res.status(400).json({
+        success: false,
+        error: { code: message, message: '密码库访问失败，请重试' },
+      });
+      return;
+    }
     res.status(500).json({
       success: false,
       error: { code: 'INTERNAL_ERROR', message: '导入失败' },

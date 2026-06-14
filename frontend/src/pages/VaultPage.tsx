@@ -86,8 +86,8 @@ export function VaultPage() {
     loadFolders, loadTags, setSearchQuery, setViewMode,
   } = useVaultStore();
 
-  const refreshAll = useCallback(async () => {
-    await Promise.all([loadFolders(), loadTags()]);
+  const refreshAll = useCallback(async (vaultId?: string | null) => {
+    await Promise.all([loadFolders(vaultId), loadTags()]);
   }, [loadFolders, loadTags]);
 
   const refreshItems = useCallback(async () => {
@@ -132,7 +132,7 @@ export function VaultPage() {
   useEffect(() => {
     if (unlocked) {
       setLoading(true);
-      Promise.all([refreshAll(), refreshItems(), refreshExpiring()]).finally(() => setLoading(false));
+      Promise.all([refreshAll(null), refreshItems(), refreshExpiring()]).finally(() => setLoading(false));
     }
   }, [unlocked]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -142,6 +142,15 @@ export function VaultPage() {
     }
   }, [unlocked, loadMyVaults]);
 
+  // 切换密码库时重新加载文件夹
+  useEffect(() => {
+    if (unlocked) {
+      const vaultIdForFolders = selectedVaultId || null;
+      loadFolders(vaultIdForFolders);
+    }
+  }, [selectedVaultId, unlocked, loadFolders]);
+
+  // 切换过滤条件时刷新密码项
   useEffect(() => {
     if (unlocked) {
       refreshItems();
@@ -317,7 +326,7 @@ export function VaultPage() {
       }
       setEditDialogOpen(false);
       setEditingItem(null);
-      await Promise.all([refreshAll(), refreshItems()]);
+      await Promise.all([refreshAll(selectedVaultId), refreshItems()]);
     } catch (err) {
       console.error('[VaultPage] 保存失败 | error=%s', getErrorMessage(err));
       addToast(`${editingItem ? '更新' : '添加'}失败: ${getErrorMessage(err)}`, 'error');
@@ -330,7 +339,7 @@ export function VaultPage() {
       await vaultApi.delete(id);
       console.info('[VaultPage] 删除成功 | itemId=%s', id);
       addToast('密码项已删除');
-      await Promise.all([refreshAll(), refreshItems()]);
+      await Promise.all([refreshAll(selectedVaultId), refreshItems()]);
     } catch (err) {
       console.error('[VaultPage] 删除失败 | itemId=%s | error=%s', id, getErrorMessage(err));
       addToast(`删除失败: ${getErrorMessage(err)}`, 'error');
@@ -562,12 +571,12 @@ export function VaultPage() {
       if (result.itemsSkipped > 0) parts.push(`${result.itemsSkipped} 个跳过`);
       addToast(parts.length > 0 ? `导入完成：${parts.join('，')}` : '没有需要导入的数据');
 
-      await Promise.all([refreshAll(), refreshItems()]);
+      await Promise.all([refreshAll(selectedVaultId), refreshItems()]);
     } catch (err) {
       console.error('[VaultPage] 导入失败:', getErrorMessage(err));
       const msg = getErrorMessage(err);
-      if (msg.includes('ORG_EXPORT_CANNOT_IMPORT_TO_PERSONAL')) {
-        addToast('组织密码库导出的数据不能导入到个人密码库', 'error');
+      if (msg.includes('ORG_EXPORT_CANNOT_IMPORT_TO_PERSONAL') || msg.includes('组织密码库导出的数据不能导入到个人密码库')) {
+        addToast('组织密码库导出的数据不能导入到个人密码库，请切换到对应的组织密码库后导入', 'error');
       } else {
         addToast(`导入失败: ${msg}`, 'error');
       }
@@ -787,7 +796,7 @@ export function VaultPage() {
           </IconButton>
           <Menu anchorEl={anchorEl} open={Boolean(anchorEl)}
             onClose={() => setAnchorEl(null)}>
-            <MenuItem onClick={() => { setAnchorEl(null); Promise.all([refreshAll(), refreshItems()]); }}>
+            <MenuItem onClick={() => { setAnchorEl(null); Promise.all([refreshAll(selectedVaultId), refreshItems()]); }}>
               <Refresh sx={{ mr: 1 }} /> 刷新
             </MenuItem>
             <Divider />

@@ -46,6 +46,9 @@ export class FolderService {
       .where(whereCondition)
       .orderBy(asc(folders.sortOrder));
 
+    console.info('[Folder-Service] list() 查询结果 | count=%d | vaultId=%s | names=%s',
+      rows.length, vaultId ?? '全部', rows.map((r) => r.name).join(','));
+
     // 批量统计文件夹的密码项数量
     // 个人视图：统计 userId 匹配且 vaultId 为 null 的项
     // 组织视图：统计 vaultId 匹配的项（不限制 userId，因为组织密码项可能由其他成员创建）

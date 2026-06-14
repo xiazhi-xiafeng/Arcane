@@ -49,7 +49,7 @@ interface VaultState {
   lastError: string | null;
 
   // 操作
-  loadFolders: () => Promise<void>;
+  loadFolders: (vaultId?: string | null) => Promise<void>;
   loadTags: () => Promise<void>;
   loadItems: () => Promise<void>;
   setSelectedFolder: (id: string | null) => void;
@@ -84,13 +84,14 @@ export const useVaultStore = create<VaultState>((set, get) => ({
   lastError: null,
 
   // ─── 加载数据 ───
-  loadFolders: async () => {
-    console.info('[VaultStore] loadFolders: 开始加载文件夹');
+  loadFolders: async (vaultId?: string | null) => {
+    console.info('[VaultStore] loadFolders: 开始加载文件夹 | vaultId=%s', vaultId ?? '全部');
     set({ foldersLoading: true, lastError: null });
     try {
-      const { data } = await folderApi.list();
+      const params = vaultId !== undefined ? { vaultId: vaultId ?? '' } : undefined;
+      const { data } = await folderApi.list(params);
       const folders = (data as { success: boolean; data: FolderData[] }).data ?? [];
-      console.info('[VaultStore] loadFolders: 成功 | count=%d', folders.length);
+      console.info('[VaultStore] loadFolders: 成功 | count=%d | vaultId=%s', folders.length, vaultId ?? '全部');
       set({ folders });
     } catch (err) {
       const msg = getErrorMessage(err);
