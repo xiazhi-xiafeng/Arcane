@@ -76,6 +76,7 @@ export function OrgPage() {
   const handleBack = () => {
     clearCurrentOrg();
     setSelectedVault(null);
+    setTab('detail');
   };
 
   const handleCreateOrg = async () => {

@@ -206,6 +206,22 @@ export function getDb() {
       console.log('[DB] 迁移: 删除废弃的 shared_items 表');
     }
 
+    // 迁移：为 vaults 表添加 vault_key_encrypted 列
+    const vaultsColumns = sqlite.prepare("PRAGMA table_info('vaults')").all() as Array<{ name: string }>;
+    const vaultsColumnNames = vaultsColumns.map((c) => c.name);
+    if (!vaultsColumnNames.includes('vault_key_encrypted')) {
+      sqlite.exec('ALTER TABLE vaults ADD COLUMN vault_key_encrypted TEXT');
+      console.log('[DB] 迁移: 添加 vaults.vault_key_encrypted 列');
+    }
+
+    // 迁移：为 vault_permissions 表添加 encrypted_vault_key 列
+    const vaultPermColumns = sqlite.prepare("PRAGMA table_info('vault_permissions')").all() as Array<{ name: string }>;
+    const vaultPermColumnNames = vaultPermColumns.map((c) => c.name);
+    if (!vaultPermColumnNames.includes('encrypted_vault_key')) {
+      sqlite.exec('ALTER TABLE vault_permissions ADD COLUMN encrypted_vault_key TEXT');
+      console.log('[DB] 迁移: 添加 vault_permissions.encrypted_vault_key 列');
+    }
+
     dbInstance = drizzle(sqlite, { schema });
     sqliteInstance = sqlite;
   }

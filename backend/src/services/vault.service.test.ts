@@ -349,7 +349,7 @@ describe('VaultService - list 权限过滤', () => {
     await expect(vaultService.list(outsider, { vaultId: vault.id })).rejects.toThrow('VAULT_PERMISSION_DENIED');
   });
 
-  it('未指定 vaultId 时返回个人项 + 有权限的密码库项', async () => {
+  it('未指定 vaultId 时只返回个人项', async () => {
     const owner = createTestUser(db, `list-all-owner-${Date.now()}`);
     const viewer = createTestUser(db, `list-all-viewer-${Date.now()}`);
 
@@ -363,13 +363,23 @@ describe('VaultService - list 权限过滤', () => {
       title: '库内项', password: 'pass2', vaultId: vault.id,
     });
 
-    // owner 看到个人项 + 库内项
+    // owner 未指定 vaultId 时只看到个人项
     const ownerResult = await vaultService.list(owner, {});
-    expect(ownerResult.items.length).toBeGreaterThanOrEqual(2);
+    expect(ownerResult.items.length).toBeGreaterThanOrEqual(1);
+    expect(ownerResult.items.every((i) => i.vaultId === null || i.vaultId === undefined)).toBe(true);
 
-    // viewer 只看到库内项（没有个人项）
+    // owner 指定 vaultId 时看到库内项
+    const ownerVaultResult = await vaultService.list(owner, { vaultId: vault.id });
+    expect(ownerVaultResult.items.length).toBeGreaterThanOrEqual(1);
+    expect(ownerVaultResult.items.every((i) => i.vaultId === vault.id)).toBe(true);
+
+    // viewer 未指定 vaultId 时看不到个人项（没有个人项）
     const viewerResult = await vaultService.list(viewer, {});
-    expect(viewerResult.items.every((i) => i.vaultId === vault.id)).toBe(true);
+    expect(viewerResult.items.length).toBe(0);
+
+    // viewer 指定 vaultId 时看到库内项
+    const viewerVaultResult = await vaultService.list(viewer, { vaultId: vault.id });
+    expect(viewerVaultResult.items.every((i) => i.vaultId === vault.id)).toBe(true);
   });
 });
 

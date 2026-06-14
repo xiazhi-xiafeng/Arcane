@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import {
   Box, List, ListItemButton, ListItemIcon, ListItemText,
   Typography, IconButton, Dialog, DialogTitle, DialogContent,
@@ -11,7 +11,13 @@ import {
 } from '@mui/icons-material';
 import { useVaultStore, type FolderData } from '../../stores/vaultStore';
 
-export function FolderSidebar({ totalCount }: { totalCount?: number }) {
+interface FolderSidebarProps {
+  totalCount?: number;
+  /** 当前视图中密码项使用的 folderId 集合，为空则显示全部文件夹 */
+  activeFolderIds?: Set<string>;
+}
+
+export function FolderSidebar({ totalCount, activeFolderIds }: FolderSidebarProps) {
   const {
     folders, selectedFolderId, foldersLoading,
     setSelectedFolder, createFolder, updateFolder, deleteFolder,
@@ -21,6 +27,12 @@ export function FolderSidebar({ totalCount }: { totalCount?: number }) {
   const [editingFolder, setEditingFolder] = useState<FolderData | null>(null);
   const [folderName, setFolderName] = useState('');
   const [expanded, setExpanded] = useState(true);
+
+  // 根据 activeFolderIds 过滤文件夹
+  const visibleFolders = useMemo(() => {
+    if (!activeFolderIds || activeFolderIds.size === 0) return folders;
+    return folders.filter((f) => activeFolderIds.has(f.id));
+  }, [folders, activeFolderIds]);
 
   const handleOpenCreate = () => {
     setEditingFolder(null);
@@ -102,7 +114,7 @@ export function FolderSidebar({ totalCount }: { totalCount?: number }) {
             <Divider sx={{ mx: 1, mb: 0.5 }} />
 
             {/* 文件夹列表 */}
-            {folders.map((folder) => (
+            {visibleFolders.map((folder) => (
               <ListItemButton
                 key={folder.id}
                 selected={selectedFolderId === folder.id}

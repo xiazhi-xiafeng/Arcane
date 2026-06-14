@@ -104,6 +104,7 @@ export const vaults = sqliteTable('vaults', {
   description: text('description'),
   icon: text('icon'),
   createdBy: text('created_by').notNull().references(() => users.id),
+  vaultKeyEncrypted: text('vault_key_encrypted'), // 用服务器密钥加密的 vault key (AES-256-GCM)
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
 });
@@ -115,5 +116,6 @@ export const vaultPermissions = sqliteTable('vault_permissions', {
   userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   permission: text('permission', { enum: ['manage', 'edit', 'view', 'deny'] }).notNull(),
   grantedBy: text('granted_by').notNull().references(() => users.id),
+  encryptedVaultKey: text('encrypted_vault_key'), // 预留：用成员公钥加密的 vault key（未来扩展）
   createdAt: text('created_at').notNull(),
 });

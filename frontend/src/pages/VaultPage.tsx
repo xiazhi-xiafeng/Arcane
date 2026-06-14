@@ -139,6 +139,15 @@ export function VaultPage() {
     }
   }, [selectedFolderId, selectedTag, selectedVaultId, refreshItems, unlocked]);
 
+  // 当前视图中密码项使用的 folderId 集合
+  const activeFolderIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const item of items) {
+      if (item.folderId) ids.add(item.folderId);
+    }
+    return ids;
+  }, [items]);
+
   // 前端搜索和标签过滤
   const filteredItems = useMemo(() => {
     let result = items;
@@ -687,7 +696,7 @@ export function VaultPage() {
             })()}
           </List>
         </Box>
-        <FolderSidebar totalCount={items.length} />
+        <FolderSidebar totalCount={items.length} activeFolderIds={activeFolderIds} />
       </Box>
 
       {/* 右侧内容区 */}
