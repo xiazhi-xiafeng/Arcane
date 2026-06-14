@@ -47,6 +47,8 @@ interface VaultItemRow {
 
 export function VaultPage() {
   const [items, setItems] = useState<VaultItemRow[]>([]);
+  // 未按文件夹/标签过滤时的总数，用于侧边栏"全部密码"计数
+  const [totalItemCount, setTotalItemCount] = useState(0);
   const [loading, setLoading] = useState(true);
   // masterPassword 仅从 authStore 内存中获取（不持久化，刷新后需重新输入）
   const { logout: authLogout, masterPassword, setMasterPassword } = useAuthStore();
@@ -100,6 +102,10 @@ export function VaultPage() {
       const { data } = await vaultApi.list(params);
       const items = (data as { success: boolean; data: { items: VaultItemRow[] } }).data?.items ?? [];
       setItems(items);
+      // 未按文件夹/标签过滤时，缓存总数
+      if (!selectedFolderId && !selectedTag) {
+        setTotalItemCount(items.length);
+      }
       console.info('[VaultPage] refreshItems() 完成 | items=%d', items.length);
     } catch (err) {
       console.error('[VaultPage] refreshItems 失败:', getErrorMessage(err));
@@ -698,7 +704,7 @@ export function VaultPage() {
             })()}
           </List>
         </Box>
-        <FolderSidebar totalCount={items.length} activeFolderIds={activeFolderIds} />
+        <FolderSidebar totalCount={totalItemCount} activeFolderIds={activeFolderIds} />
       </Box>
 
       {/* 右侧内容区 */}

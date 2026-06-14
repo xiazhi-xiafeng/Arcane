@@ -92,10 +92,9 @@ export class VaultService {
     console.info('[Vault-Service] getVaultKey: vault 无加密 key，自动生成 | vaultId=%s', vaultId);
     const newVaultKey = generateVaultKey();
     const vaultKeyEncrypted = encryptVaultKey(newVaultKey);
-    db.update(vaults)
+    await db.update(vaults)
       .set({ vaultKeyEncrypted })
-      .where(eq(vaults.id, vaultId))
-      .run();
+      .where(eq(vaults.id, vaultId));
     console.info('[Vault-Service] getVaultKey: 已为 vault 生成并保存 vault key | vaultId=%s', vaultId);
     return newVaultKey;
   }
@@ -648,9 +647,7 @@ export class VaultService {
     await db
       .update(vaultItems)
       .set({ deletedAt: new Date().toISOString() })
-      .where(
-        and(eq(vaultItems.id, id), eq(vaultItems.userId, userId)),
-      );
+      .where(eq(vaultItems.id, id));
     console.info('[Vault-Service] delete() 完成（软删除） | itemId=%s', id);
   }
 
@@ -1229,7 +1226,7 @@ export class VaultService {
         updates.notes = this.packEncrypted(enc);
       }
 
-      db.update(vaultItems).set(updates).where(eq(vaultItems.id, itemId)).run();
+      await db.update(vaultItems).set(updates).where(eq(vaultItems.id, itemId));
       console.info('[Vault-Service] reEncryptItemWithVaultKey: 旧项已用 vault key 重新加密 | itemId=%s', itemId);
     } catch (err) {
       console.error('[Vault-Service] reEncryptItemWithVaultKey: 失败 | itemId=%s | error=%s', itemId, err instanceof Error ? err.message : String(err));
