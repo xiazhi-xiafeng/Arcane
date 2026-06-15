@@ -5,7 +5,7 @@ import {
   List, ListItem, ListItemButton, ListItemText, ListItemIcon,
   InputAdornment, Tooltip, Alert, CircularProgress,
   Menu, MenuItem, Divider, Chip, Select, MenuItem as MuiMenuItem,
-  FormControl, InputLabel, Checkbox, Fade, AppBar, Toolbar,
+  FormControl, InputLabel, Checkbox, Fade,
 } from '@mui/material';
 import {
   Add, Search, ContentCopy, Delete, Edit, Lock,
@@ -13,7 +13,7 @@ import {
   ViewList, ViewModule, Settings,
   AutoAwesome, FileDownload, FileUpload, Warning,
   Visibility, VisibilityOff, Folder, Label, Close,
-  CheckCircle, RadioButtonUnchecked,
+  CheckCircle,
 } from '@mui/icons-material';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { vaultApi, exportApi, twoFactorApi, authApi } from '../services/api';

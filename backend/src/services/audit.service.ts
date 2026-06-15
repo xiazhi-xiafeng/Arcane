@@ -59,6 +59,7 @@ export class AuditService {
       resourceId?: string;
       ipAddress?: string;
       userAgent?: string;
+      details?: Record<string, unknown>;
     } = {},
   ): Promise<void> {
     const db = getDb();

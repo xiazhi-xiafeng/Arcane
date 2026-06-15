@@ -24,7 +24,6 @@ export interface FolderOutput {
 
 export class FolderService {
   async list(userId: string, vaultId?: string | null): Promise<FolderOutput[]> {
-    console.info('[Folder-Service] list() | userId=%s | vaultId=%s', userId, vaultId ?? '-');
     const db = getDb();
 
     // 构建查询条件
@@ -45,9 +44,6 @@ export class FolderService {
       .from(folders)
       .where(whereCondition)
       .orderBy(asc(folders.sortOrder));
-
-    console.info('[Folder-Service] list() 查询结果 | count=%d | vaultId=%s | names=%s',
-      rows.length, vaultId ?? '全部', rows.map((r) => r.name).join(','));
 
     // 批量统计文件夹的密码项数量
     // 个人视图：统计 userId 匹配且 vaultId 为 null 的项
@@ -87,12 +83,10 @@ export class FolderService {
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     }));
-    console.info('[Folder-Service] list() 完成 | count=%d | vaultId=%s', result.length, vaultId ?? '-');
     return result;
   }
 
   async create(userId: string, input: FolderInput): Promise<FolderOutput> {
-    console.info('[Folder-Service] create() | userId=%s | name=%s | vaultId=%s', userId, input.name, input.vaultId ?? '-');
     const db = getDb();
     const id = generateId();
     const now = new Date().toISOString();
@@ -120,7 +114,6 @@ export class FolderService {
       createdAt: now,
       updatedAt: now,
     });
-    console.info('[Folder-Service] create() 完成 | id=%s | name=%s | vaultId=%s', id, input.name, input.vaultId ?? '-');
 
     return {
       id,
@@ -140,7 +133,6 @@ export class FolderService {
     userId: string,
     input: Partial<FolderInput>,
   ): Promise<FolderOutput> {
-    console.info('[Folder-Service] update() | folderId=%s | userId=%s | fields=%s', id, userId, Object.keys(input).join(','));
     const db = getDb();
     const now = new Date().toISOString();
 
@@ -185,7 +177,6 @@ export class FolderService {
   }
 
   async delete(id: string, userId: string): Promise<void> {
-    console.info('[Folder-Service] delete() | folderId=%s | userId=%s', id, userId);
     const db = getDb();
 
     // 将该文件夹下的密码项设为未分类
@@ -199,14 +190,12 @@ export class FolderService {
     await db
       .delete(folders)
       .where(and(eq(folders.id, id), eq(folders.userId, userId)));
-    console.info('[Folder-Service] delete() 完成 | folderId=%s', id);
   }
 
   async reorder(
     userId: string,
     orderedIds: string[],
   ): Promise<void> {
-    console.info('[Folder-Service] reorder() | userId=%s | count=%d', userId, orderedIds.length);
     const db = getDb();
     for (let i = 0; i < orderedIds.length; i++) {
       await db

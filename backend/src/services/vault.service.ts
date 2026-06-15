@@ -44,7 +44,6 @@ export class VaultService {
     const perm = db.select({ permission: vaultPermissions.permission }).from(vaultPermissions)
       .where(and(eq(vaultPermissions.vaultId, vaultId), eq(vaultPermissions.userId, userId))).limit(1).get();
     if (perm) {
-      console.info('[Vault-Service] checkVaultAccess: 直接权限=%s, vaultId=%s', perm.permission, vaultId);
       return perm.permission;
     }
 
@@ -54,12 +53,10 @@ export class VaultService {
       const orgMember = db.select({ role: orgMembers.role }).from(orgMembers)
         .where(and(eq(orgMembers.orgId, vault.orgId), eq(orgMembers.userId, userId))).limit(1).get();
       if (orgMember?.role === 'owner' || orgMember?.role === 'admin') {
-        console.info('[Vault-Service] checkVaultAccess: 通过组织角色获得manage权限, role=%s', orgMember.role);
         return 'manage';
       }
     }
 
-    console.info('[Vault-Service] checkVaultAccess: 无权限, vaultId=%s, userId=%s', vaultId, userId);
     return null;
   }
 
@@ -79,9 +76,7 @@ export class VaultService {
 
     if (vault.vaultKeyEncrypted) {
       try {
-        const vaultKey = decryptVaultKey(vault.vaultKeyEncrypted);
-        console.info('[Vault-Service] getVaultKey: 解密成功 | vaultId=%s | keyLen=%d', vaultId, vaultKey.length);
-        return vaultKey;
+        return decryptVaultKey(vault.vaultKeyEncrypted);
       } catch (err) {
         console.error('[Vault-Service] getVaultKey: 解密失败 | vaultId=%s | error=%s', vaultId, err instanceof Error ? err.message : String(err));
         throw new Error('VAULT_KEY_DECRYPT_FAILED');
@@ -89,13 +84,11 @@ export class VaultService {
     }
 
     // 没有 vault key（旧 vault），自动生成并保存
-    console.info('[Vault-Service] getVaultKey: vault 无加密 key，自动生成 | vaultId=%s', vaultId);
     const newVaultKey = generateVaultKey();
     const vaultKeyEncrypted = encryptVaultKey(newVaultKey);
     await db.update(vaults)
       .set({ vaultKeyEncrypted })
       .where(eq(vaults.id, vaultId));
-    console.info('[Vault-Service] getVaultKey: 已为 vault 生成并保存 vault key | vaultId=%s', vaultId);
     return newVaultKey;
   }
 
@@ -109,7 +102,6 @@ export class VaultService {
 
     const levels: Record<string, number> = { view: 1, edit: 2, manage: 3 };
     if ((levels[perm] ?? 0) < (levels[minPermission] ?? 0)) {
-      console.info('[Vault-Service] requireVaultAccess: 权限不足, 需要=%s, 实际=%s', minPermission, perm);
       throw new Error('VAULT_PERMISSION_DENIED');
     }
     return perm;
@@ -120,13 +112,9 @@ export class VaultService {
     masterPassword: string,
     input: CreateVaultItemInput,
   ): Promise<{ id: string }> {
-    console.info('[Vault-Service] create() 开始 | userId=%s | title=%s | vaultId=%s | hasFolder=%s | hasExpires=%s',
-      userId, input.title?.substring(0, 20), input.vaultId ?? 'personal', !!input.folderId, !!input.expiresAt);
-
     // 如果指定了 vaultId，验证用户有编辑权限
     if (input.vaultId) {
       this.requireVaultAccess(userId, input.vaultId, 'edit');
-      console.info('[Vault-Service] create() 密码库权限验证通过 | vaultId=%s', input.vaultId);
     }
 
     const db = getDb();
@@ -139,13 +127,9 @@ export class VaultService {
       const vaultKey = await this.getVaultKey(input.vaultId);
       if (vaultKey) {
         encryptionKey = vaultKey;
-        console.info('[Vault-Service] create() 使用 vault key 加密 | vaultId=%s', input.vaultId);
-      } else {
-        console.info('[Vault-Service] create() 无 vault key，使用 masterPassword | vaultId=%s', input.vaultId);
       }
     }
 
-    console.info('[Vault-Service] create() 加密密码字段 | itemId=%s', id);
     const encryptedPassword = await encryptPipeline(input.password, encryptionKey);
     const encryptedTitle = await encryptPipeline(input.title, encryptionKey);
     const encryptedUsername = input.username
@@ -158,7 +142,6 @@ export class VaultService {
       ? await encryptPipeline(input.notes, encryptionKey)
       : null;
 
-    console.info('[Vault-Service] create() 写入数据库 | itemId=%s', id);
     await db.insert(vaultItems).values({
       id,
       userId,
@@ -181,7 +164,6 @@ export class VaultService {
       updatedAt: now,
     });
 
-    console.info('[Vault-Service] create() 完成 | itemId=%s', id);
     return { id };
   }
 
@@ -189,8 +171,6 @@ export class VaultService {
     userId: string,
     options: { page?: number; limit?: number; search?: string; tag?: string; folderId?: string; vaultId?: string; masterPassword?: string },
   ): Promise<{ items: VaultItemOutput[]; total: number }> {
-    console.info('[Vault-Service] list() | userId=%s | page=%d | limit=%d | search=%s | tag=%s | folderId=%s | vaultId=%s | decrypt=%s',
-      userId, options.page, options.limit, options.search ?? '-', options.tag ?? '-', options.folderId ?? '-', options.vaultId ?? '-', !!options.masterPassword);
     const db = getDb();
     const page = options.page || 1;
     const limit = options.limit || 20;
@@ -203,12 +183,10 @@ export class VaultService {
       // 指定密码库：验证权限后只查该密码库
       this.requireVaultAccess(userId, options.vaultId, 'view');
       conditions.push(eq(vaultItems.vaultId, options.vaultId));
-      console.info('[Vault-Service] list() 按密码库查询 | vaultId=%s', options.vaultId);
     } else {
       // 未指定密码库：只查个人项（vaultId 为 null 且属于用户）
       conditions.push(eq(vaultItems.userId, userId));
       conditions.push(isNull(vaultItems.vaultId));
-      console.info('[Vault-Service] list() 查个人项 | userId=%s', userId);
     }
 
     // 文件夹筛选
@@ -244,7 +222,6 @@ export class VaultService {
       if (options.vaultId) {
         try {
           vaultKey = await this.getVaultKey(options.vaultId);
-          console.info('[Vault-Service] list() 获取 vault key 成功 | vaultId=%s', options.vaultId);
         } catch (err) {
           console.warn('[Vault-Service] list() 获取 vault key 失败 | vaultId=%s | error=%s', options.vaultId, err instanceof Error ? err.message : String(err));
         }
@@ -299,12 +276,9 @@ export class VaultService {
           } catch (decryptErr) {
             // vault key 解密失败，回退到 masterPassword（兼容用 masterPassword 加密的旧项）
             if (usedVaultKey && options.masterPassword) {
-              console.info('[Vault-Service] list() vault key 解密失败，回退 masterPassword | itemId=%s', row.id);
               try {
                 decrypted = await tryDecrypt(options.masterPassword);
-                // 旧项用 masterPassword 解密成功，标记需要重新加密
-                console.info('[Vault-Service] list() masterPassword 解密成功，将用 vault key 重新加密 | itemId=%s', row.id);
-                // 后台异步重新加密此旧项
+                // 旧项用 masterPassword 解密成功，后台异步重新加密此旧项
                 this.reEncryptItemWithVaultKey(row.id, vaultKey!, decrypted).catch((reEncErr) => {
                   console.warn('[Vault-Service] list() 重新加密旧项失败 | itemId=%s | error=%s', row.id, reEncErr instanceof Error ? reEncErr.message : String(reEncErr));
                 });
@@ -430,7 +404,6 @@ export class VaultService {
     userId: string,
     masterPassword: string,
   ): Promise<VaultItemOutput> {
-    console.info('[Vault-Service] getDecrypted() | itemId=%s | userId=%s', id, userId);
     const db = getDb();
     const rows = await db
       .select()
@@ -444,7 +417,6 @@ export class VaultService {
       .limit(1);
 
     if (rows.length === 0) {
-      console.warn('[Vault-Service] getDecrypted() 未找到项 | itemId=%s', id);
       throw new Error('VAULT_NOT_FOUND');
     }
 
@@ -453,13 +425,9 @@ export class VaultService {
     // 权限检查：个人项只允许所有者访问，密码库项需要密码库权限
     if (row.vaultId) {
       this.requireVaultAccess(userId, row.vaultId, 'view');
-      console.info('[Vault-Service] getDecrypted() 密码库权限验证通过 | vaultId=%s', row.vaultId);
     } else if (row.userId !== userId) {
-      console.info('[Vault-Service] getDecrypted() 非所有者访问个人项 | itemId=%s', id);
       throw new Error('VAULT_NOT_FOUND');
     }
-
-    console.info('[Vault-Service] getDecrypted() 开始解密 | itemId=%s', id);
 
     // 确定解密密钥：有 vaultId 的项用 vault key，否则用 masterPassword
     let decryptionKey = masterPassword;
@@ -468,7 +436,6 @@ export class VaultService {
         const vaultKey = await this.getVaultKey(row.vaultId);
         if (vaultKey) {
           decryptionKey = vaultKey;
-          console.info('[Vault-Service] getDecrypted() 使用 vault key | vaultId=%s', row.vaultId);
         }
       } catch (err) {
         console.warn('[Vault-Service] getDecrypted() 获取 vault key 失败，回退到 masterPassword | error=%s', err instanceof Error ? err.message : String(err));
@@ -535,8 +502,6 @@ export class VaultService {
     masterPassword: string,
     input: Partial<CreateVaultItemInput>,
   ): Promise<void> {
-    console.info('[Vault-Service] update() | itemId=%s | userId=%s | fields=%s',
-      id, userId, Object.keys(input).join(','));
     const db = getDb();
 
     // 先获取密码项，检查权限
@@ -547,7 +512,6 @@ export class VaultService {
     // 权限检查
     if (existing.vaultId) {
       this.requireVaultAccess(userId, existing.vaultId, 'edit');
-      console.info('[Vault-Service] update() 密码库权限验证通过 | vaultId=%s', existing.vaultId);
     } else if (existing.userId !== userId) {
       throw new Error('VAULT_NOT_FOUND');
     }
@@ -555,7 +519,6 @@ export class VaultService {
     // 如果要移动到新密码库，验证目标密码库权限
     if (input.vaultId !== undefined && input.vaultId) {
       this.requireVaultAccess(userId, input.vaultId, 'edit');
-      console.info('[Vault-Service] update() 目标密码库权限验证通过 | vaultId=%s', input.vaultId);
     }
 
     const now = new Date().toISOString();
@@ -570,7 +533,6 @@ export class VaultService {
         const vaultKey = await this.getVaultKey(targetVaultId);
         if (vaultKey) {
           encryptionKey = vaultKey;
-          console.info('[Vault-Service] update() 使用 vault key 加密 | vaultId=%s', targetVaultId);
         }
       } catch (err) {
         console.warn('[Vault-Service] update() 获取 vault key 失败，回退到 masterPassword | error=%s', err instanceof Error ? err.message : String(err));
@@ -624,11 +586,9 @@ export class VaultService {
       .where(
         and(eq(vaultItems.id, id), isNull(vaultItems.deletedAt)),
       );
-    console.info('[Vault-Service] update() 完成 | itemId=%s', id);
   }
 
   async delete(id: string, userId: string): Promise<void> {
-    console.info('[Vault-Service] delete() | itemId=%s | userId=%s', id, userId);
     const db = getDb();
 
     // 先获取密码项，检查权限
@@ -640,10 +600,8 @@ export class VaultService {
     if (existing.vaultId) {
       // 组织密码项：需要 manage 权限才能删除
       this.requireVaultAccess(userId, existing.vaultId, 'manage');
-      console.info('[Vault-Service] delete() 密码库权限验证通过 | vaultId=%s | itemOwner=%s | operator=%s', existing.vaultId, existing.userId, userId);
     } else if (existing.userId !== userId) {
       // 个人密码项：只有创建者才能删除
-      console.warn('[Vault-Service] delete() 越权尝试 | itemOwner=%s | operator=%s', existing.userId, userId);
       throw new Error('VAULT_NOT_FOUND');
     }
 
@@ -664,7 +622,6 @@ export class VaultService {
       console.error('[Vault-Service] delete() 安全警告：删除未生效 | itemId=%s | userId=%s', id, userId);
       throw new Error('VAULT_NOT_FOUND');
     }
-    console.info('[Vault-Service] delete() 完成（软删除） | itemId=%s', id);
   }
 
   // ─── 浏览器扩展：按 URL 搜索 ───
@@ -685,9 +642,6 @@ export class VaultService {
       domain = url;
     }
 
-    console.info('[Vault-Service] 扩展搜索: userId=%s, domain=%s', userId, domain);
-
-    // 获取用户有权限访问的所有密码项（个人项 + 密码库项）
     const accessibleVaultIds = db.select({ vaultId: vaultPermissions.vaultId })
       .from(vaultPermissions)
       .where(eq(vaultPermissions.userId, userId)).all().map(r => r.vaultId);
@@ -779,7 +733,6 @@ export class VaultService {
       }
     }
 
-    console.log('[Vault-Service] 扩展搜索结果: %d 个匹配项', results.length);
     return results;
   }
 
@@ -848,9 +801,6 @@ export class VaultService {
     // 按剩余天数升序排列（最紧急的在前）
     result.sort((a, b) => a.daysLeft - b.daysLeft);
 
-    console.log('[Vault-Service] 查询过期提醒: userId=%s, daysAhead=%d, 结果数=%d',
-      userId, daysAhead, result.length);
-
     return result;
   }
 
@@ -858,7 +808,6 @@ export class VaultService {
 
   /** 导出所有数据（需 masterPassword 解密） */
   async exportAll(userId: string, masterPassword: string, vaultId?: string, plaintext?: boolean): Promise<object> {
-    console.info('[Vault-Service] exportAll() 开始 | userId=%s | vaultId=%s | plaintext=%s', userId, vaultId ?? '个人', plaintext ?? false);
     const db = getDb();
 
     // 获取文件夹：个人视图获取 vaultId 为 null 的，组织视图获取指定 vaultId 的
@@ -890,9 +839,6 @@ export class VaultService {
       .from(vaultItems)
       .where(itemWhereCondition)
       .all();
-
-    console.info('[Vault-Service] exportAll() 查询完成 | folders=%d | items=%d | vaultId=%s | plaintext=%s',
-      folderRows.length, itemRows.length, vaultId ?? '个人', String(plaintext));
 
     // 构建文件夹 ID → 名称 映射
     const folderIdToName = new Map<string, string>();
@@ -953,7 +899,7 @@ export class VaultService {
         } catch (decryptErr) {
           // vault key 解密失败，回退到 masterPassword
           if (usedVaultKey) {
-            console.info('[Export] vault key 解密失败，回退 masterPassword | itemId=%s', row.id);
+            console.warn('[Export] vault key 解密失败，回退 masterPassword | itemId=%s', row.id);
             try {
               decrypted = await tryDecrypt(masterPassword);
             } catch {
@@ -1054,8 +1000,6 @@ export class VaultService {
     },
     vaultId?: string,
   ): Promise<{ foldersImported: number; itemsImported: number; itemsUpdated: number; itemsSkipped: number }> {
-    console.info('[Vault-Service] importAll() 开始 | userId=%s | vaultId=%s | folders=%d | items=%d | version=%s',
-      userId, vaultId ?? '个人', data.folders?.length ?? 0, data.items?.length ?? 0, data.version ?? 1);
     const db = getDb();
     const now = new Date().toISOString();
     const isEncrypted = data.encrypted === true && (data.version ?? 1) >= 2;
@@ -1064,20 +1008,13 @@ export class VaultService {
     const sourceVaultId = (data as { sourceVaultId?: string | null }).sourceVaultId;
     const targetIsOrg = !!vaultId;
     const sourceIsOrg = !!sourceVaultId;
-    console.info('[Import] 来源校验 | sourceVaultId=%s | targetVaultId=%s | sourceIsOrg=%s | targetIsOrg=%s',
-      sourceVaultId ?? 'null', vaultId ?? '个人', sourceIsOrg, targetIsOrg);
     if (sourceIsOrg && !targetIsOrg) {
-      console.warn('[Import] 拒绝导入：组织密码库导出的数据不能导入到个人密码库 | sourceVaultId=%s', sourceVaultId);
       throw new Error('ORG_EXPORT_CANNOT_IMPORT_TO_PERSONAL');
-    }
-    if (sourceIsOrg && targetIsOrg && sourceVaultId !== vaultId) {
-      console.info('[Import] 跨组织导入：来源 vaultId=%s → 目标 vaultId=%s，允许但注意数据归属', sourceVaultId, vaultId);
     }
 
     // 组织密码库导入：验证权限
     if (vaultId) {
       this.requireVaultAccess(userId, vaultId, 'manage');
-      console.info('[Vault-Service] importAll() 组织密码库权限验证通过 | vaultId=%s', vaultId);
     }
 
     // 获取已有文件夹，用于去重
@@ -1095,7 +1032,6 @@ export class VaultService {
       .where(folderWhereCondition)
       .all();
     const existingFolderNames = new Set(existingFolders.map((f) => f.name));
-    console.info('[Import] 已有文件夹 | count=%d | names=%s | vaultId=%s', existingFolders.length, existingFolders.map((f) => f.name).join(','), vaultId ?? '个人');
 
     // 文件夹名称 → ID 映射（含已有 + 新建）
     const folderNameToId = new Map<string, string>();
@@ -1109,7 +1045,6 @@ export class VaultService {
         if (!folder.name) continue;
         // 跳过已存在的文件夹
         if (existingFolderNames.has(folder.name)) {
-          console.info('[Import] 文件夹已存在，跳过: %s', folder.name);
           continue;
         }
         const id = generateId();
@@ -1143,14 +1078,12 @@ export class VaultService {
       .from(vaultItems)
       .where(existingItemsCondition)
       .all();
-    console.info('[Import] 已有密码项 | count=%d | vaultId=%s', existingItems.length, vaultId ?? '个人');
 
     // 获取 vault key（如果导入到组织密码库）
     let vaultKey: string | null = null;
     if (vaultId) {
       try {
         vaultKey = await this.getVaultKey(vaultId);
-        console.info('[Import] 获取 vault key 成功 | vaultId=%s', vaultId);
       } catch (err) {
         console.warn('[Import] 获取 vault key 失败 | vaultId=%s | error=%s', vaultId, err instanceof Error ? err.message : String(err));
       }
@@ -1171,7 +1104,7 @@ export class VaultService {
         } catch {
           // vault key 解密失败，回退到 masterPassword
           if (vaultKey) {
-            console.info('[Import] vault key 解密 title 失败，回退 masterPassword | itemId=%s', row.id);
+            console.warn('[Import] vault key 解密 title 失败，回退 masterPassword | itemId=%s', row.id);
             decTitle = await decryptPipeline(titlePacket, masterPassword, titlePacket.shamirShards.slice(0, 3));
           } else {
             throw new Error('解密失败');
@@ -1185,7 +1118,7 @@ export class VaultService {
             decUsername = await decryptPipeline(uPacket, decryptKey, uPacket.shamirShards.slice(0, 3));
           } catch {
             if (vaultKey) {
-              console.info('[Import] vault key 解密 username 失败，回退 masterPassword | itemId=%s', row.id);
+              console.warn('[Import] vault key 解密 username 失败，回退 masterPassword | itemId=%s', row.id);
               decUsername = await decryptPipeline(uPacket, masterPassword, uPacket.shamirShards.slice(0, 3));
             } else {
               throw new Error('解密失败');
@@ -1200,7 +1133,6 @@ export class VaultService {
         console.warn('[Import] 解密已有项失败，跳过去重 | itemId=%s | error=%s', row.id, err instanceof Error ? err.message : String(err));
       }
     }
-    console.info('[Import] 去重 key 构建完成 | success=%d | fail=%d | total=%d | vaultId=%s', decryptSuccessCount, decryptFailCount, existingItems.length, vaultId ?? '个人');
 
     let itemsImported = 0;
     let itemsUpdated = 0;
@@ -1219,8 +1151,7 @@ export class VaultService {
           let decNotes: string | undefined;
 
           if (isEncrypted) {
-            console.info('[Import] 处理加密格式项 | title=%s | vaultId=%s', item.title?.substring(0, 30), vaultId ?? '个人');
-            // v2 加密格式：字段是 JSON 序列化的 EncryptedPacket
+            // 处理加密格式项v2 加密格式：字段是 JSON 序列化的 EncryptedPacket
             const titlePacket = this.unpackEncrypted(item.title);
             decTitle = await decryptPipeline(titlePacket, masterPassword, titlePacket.shamirShards.slice(0, 3));
 
@@ -1252,8 +1183,6 @@ export class VaultService {
 
           // 确定加密密钥：组织密码库用 vault key，个人用 masterPassword
           const encryptKey = vaultKey || masterPassword;
-          console.info('[Import] 处理项 | title=%s | dedupeKey=%s | encryptKey=%s | vaultId=%s',
-            decTitle.substring(0, 20), dedupeKey.substring(0, 30), vaultKey ? 'vaultKey' : 'masterPassword', vaultId ?? '个人');
 
           // 重建文件夹关联：通过名称匹配到 ID
           const newFolderId = item.folderName
@@ -1299,7 +1228,6 @@ export class VaultService {
 
             await db.update(vaultItems).set(updates).where(eq(vaultItems.id, existingId));
             itemsUpdated++;
-            console.info('[Import] 更新已有项: %s (id=%s)', decTitle, existingId);
           } else {
             // 不存在：创建新项
             const encTitle = await encryptPipeline(decTitle, encryptKey);
@@ -1386,11 +1314,9 @@ export class VaultService {
       }
     }
 
-    console.info('[Vault-Service] batchDelete() 完成 | deleted=%d | failed=%d', deleted, errors.length);
     return { deleted, failed: errors.length, errors };
   }
 
-  /** 批量移动到文件夹 */
   async batchMoveToFolder(userId: string, itemIds: string[], folderId: string | null): Promise<{ moved: number; failed: number; errors: string[] }> {
     console.info('[Vault-Service] batchMoveToFolder() | userId=%s | count=%d | folderId=%s', userId, itemIds.length, folderId ?? '未分类');
     const db = getDb();
@@ -1423,7 +1349,6 @@ export class VaultService {
       }
     }
 
-    console.info('[Vault-Service] batchMoveToFolder() 完成 | moved=%d | failed=%d', moved, errors.length);
     return { moved, failed: errors.length, errors };
   }
 
@@ -1463,7 +1388,6 @@ export class VaultService {
       }
     }
 
-    console.info('[Vault-Service] batchAddTags() 完成 | updated=%d | failed=%d', updated, errors.length);
     return { updated, failed: errors.length, errors };
   }
 
@@ -1504,7 +1428,6 @@ export class VaultService {
       }
     }
 
-    console.info('[Vault-Service] batchRemoveTags() 完成 | updated=%d | failed=%d', updated, errors.length);
     return { updated, failed: errors.length, errors };
   }
 
@@ -1612,7 +1535,6 @@ export class VaultService {
       }
     }
 
-    console.info('[Vault-Service] batchMoveToVault() 完成 | moved=%d | failed=%d', moved, errors.length);
     return { moved, failed: errors.length, errors };
   }
 
@@ -1649,7 +1571,6 @@ export class VaultService {
       }
     }
 
-    console.info('[Vault-Service] batchRestore() 完成 | restored=%d | failed=%d', restored, errors.length);
     return { restored, failed: errors.length, errors };
   }
 
@@ -1703,7 +1624,6 @@ export class VaultService {
       }
 
       await db.update(vaultItems).set(updates).where(eq(vaultItems.id, itemId));
-      console.info('[Vault-Service] reEncryptItemWithVaultKey: 旧项已用 vault key 重新加密 | itemId=%s', itemId);
     } catch (err) {
       console.error('[Vault-Service] reEncryptItemWithVaultKey: 失败 | itemId=%s | error=%s', itemId, err instanceof Error ? err.message : String(err));
     }

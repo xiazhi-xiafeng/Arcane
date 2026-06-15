@@ -39,9 +39,6 @@ export async function createItem(req: AuthRequest, res: Response): Promise<void>
     const { title, username, password, url, notes, tags, folderId, vaultId, expiresAt } = req.body;
     const { masterPassword } = req.body;
 
-    console.info('[Vault-Controller] createItem() | title=%s | vaultId=%s | tags=%s | hasFolder=%s | expiresAt=%s',
-      title?.substring(0, 20), vaultId ?? 'personal', JSON.stringify(tags), !!folderId, expiresAt ?? '-');
-
     if (!masterPassword) {
       res.status(400).json({
         success: false,
@@ -248,7 +245,7 @@ export async function searchByUrl(req: AuthRequest, res: Response): Promise<void
       return;
     }
 
-    console.log('[Vault-Controller] 扩展搜索: userId=%s, url=%s', req.userId, url);
+    // 扩展搜索
     const items = await vaultService.searchByUrl(req.userId!, masterPassword, url);
     res.json({ success: true, data: items });
   } catch (err) {
@@ -265,8 +262,6 @@ export async function getExpiring(req: AuthRequest, res: Response): Promise<void
     const daysAhead = req.query.daysAhead
       ? parseInt(req.query.daysAhead as string)
       : 30;
-
-    console.log('[Vault-Controller] 查询过期提醒: userId=%s, daysAhead=%d', req.userId, daysAhead);
 
     const items = await vaultService.getExpiring(req.userId!, daysAhead);
     res.json({ success: true, data: items });
@@ -494,9 +489,7 @@ export async function exportItems(req: AuthRequest, res: Response): Promise<void
     }
 
     const isPlaintext = plaintext === 'true';
-    console.log(`[Export] 用户 ${req.userId} 开始导出数据 | vaultId=${vaultId ?? '个人'} | plaintext=${isPlaintext}`);
     const data = await vaultService.exportAll(req.userId!, masterPassword, vaultId as string | undefined, isPlaintext);
-    console.log(`[Export] 导出完成, 用户=${req.userId}`);
 
     await auditService.log(req.userId!, 'EXPORT', {
       resourceType: 'vault',
@@ -543,9 +536,7 @@ export async function importItems(req: AuthRequest, res: Response): Promise<void
       return;
     }
 
-    console.log(`[Import] 用户 ${req.userId} 开始导入数据 | vaultId=${vaultId ?? '个人'}`);
     const result = await vaultService.importAll(req.userId!, masterPassword, data, vaultId as string | undefined);
-    console.log(`[Import] 导入完成: ${result.foldersImported} 文件夹, ${result.itemsImported} 新增, ${result.itemsUpdated} 更新, ${result.itemsSkipped} 跳过`);
 
     await auditService.log(req.userId!, 'IMPORT', {
       resourceType: 'vault',
