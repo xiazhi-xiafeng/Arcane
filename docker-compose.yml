@@ -1,0 +1,50 @@
+# Arcane 密码管理器 - Docker Compose 部署配置
+#
+# 使用方法:
+#   1. 复制 .env.example 为 .env 并填写真实密钥
+#   2. docker compose up -d
+#   3. 访问 http://localhost:3000
+#
+# 注意: 首次启动会自动运行数据库迁移
+
+services:
+  arcane:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: arcane
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    volumes:
+      - arcane-data:/app/backend/db
+    env_file:
+      - .env
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - DATABASE_URL=/app/backend/db/arcane.db
+      # 以下变量从 .env 文件读取，也可在此覆盖
+      - JWT_ACCESS_SECRET=${JWT_ACCESS_SECRET}
+      - JWT_REFRESH_SECRET=${JWT_REFRESH_SECRET}
+      - ENCRYPTION_MASTER_KEY=${ENCRYPTION_MASTER_KEY}
+      - VAULT_KEY_ENCRYPTION_KEY=${VAULT_KEY_ENCRYPTION_KEY}
+      - CORS_ORIGIN=${CORS_ORIGIN:-*}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+      - ARGON2_MEMORY=${ARGON2_MEMORY:-19456}
+      - ARGON2_ITERATIONS=${ARGON2_ITERATIONS:-2}
+      - ARGON2_PARALLELISM=${ARGON2_PARALLELISM:-1}
+      - SHAMIR_SHARES=${SHAMIR_SHARES:-5}
+      - SHAMIR_THRESHOLD=${SHAMIR_THRESHOLD:-3}
+      - RATE_LIMIT_AUTH=${RATE_LIMIT_AUTH:-5}
+      - RATE_LIMIT_API=${RATE_LIMIT_API:-100}
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  arcane-data:
+    driver: local

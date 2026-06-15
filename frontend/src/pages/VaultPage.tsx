@@ -5,14 +5,15 @@ import {
   List, ListItem, ListItemButton, ListItemText, ListItemIcon,
   InputAdornment, Tooltip, Alert, CircularProgress,
   Menu, MenuItem, Divider, Chip, Select, MenuItem as MuiMenuItem,
-  FormControl, InputLabel,
+  FormControl, InputLabel, Checkbox, Fade, AppBar, Toolbar,
 } from '@mui/material';
 import {
   Add, Search, ContentCopy, Delete, Edit, Lock,
   MoreVert, VpnKey, Logout, Refresh, Link as LinkIcon,
   ViewList, ViewModule, Settings,
   AutoAwesome, FileDownload, FileUpload, Warning,
-  Visibility, VisibilityOff,
+  Visibility, VisibilityOff, Folder, Label, Close,
+  CheckCircle, RadioButtonUnchecked,
 } from '@mui/icons-material';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { vaultApi, exportApi, twoFactorApi, authApi } from '../services/api';
@@ -74,6 +75,19 @@ export function VaultPage() {
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const [genAnchorEl, setGenAnchorEl] = useState<null | HTMLElement>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  // 多选状态
+  const [multiSelectMode, setMultiSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  // 批量操作对话框
+  const [batchMoveDialogOpen, setBatchMoveDialogOpen] = useState(false);
+  const [batchMoveFolderId, setBatchMoveFolderId] = useState<string | null>(null);
+  const [batchMoveVaultDialogOpen, setBatchMoveVaultDialogOpen] = useState(false);
+  const [batchMoveVaultId, setBatchMoveVaultId] = useState<string | null>(null);
+  const [batchTagDialogOpen, setBatchTagDialogOpen] = useState(false);
+  const [batchTagAction, setBatchTagAction] = useState<'add' | 'remove'>('add');
+  const [batchTagInput, setBatchTagInput] = useState<string[]>([]);
+  const [batchLoading, setBatchLoading] = useState(false);
 
   const [expiringItems, setExpiringItems] = useState<Array<{ id: string; expiresAt: string; daysLeft: number }>>([]);
   // 跟踪哪些密码项的密码是可见的，以及对应的自动隐藏定时器
@@ -343,6 +357,128 @@ export function VaultPage() {
     } catch (err) {
       console.error('[VaultPage] 删除失败 | itemId=%s | error=%s', id, getErrorMessage(err));
       addToast(`删除失败: ${getErrorMessage(err)}`, 'error');
+    }
+  };
+
+  // ─── 多选操作 ───
+
+  const toggleMultiSelect = () => {
+    setMultiSelectMode((prev) => !prev);
+    setSelectedIds(new Set());
+  };
+
+  const toggleSelectItem = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedIds.size === filteredItems.length) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(filteredItems.map((item) => item.id)));
+    }
+  };
+
+  const exitMultiSelect = () => {
+    setMultiSelectMode(false);
+    setSelectedIds(new Set());
+  };
+
+  const handleBatchDelete = async () => {
+    if (selectedIds.size === 0) return;
+    if (!confirm(`确定删除选中的 ${selectedIds.size} 个密码项？此操作不可恢复。`)) return;
+    setBatchLoading(true);
+    try {
+      const { data } = await vaultApi.batchDelete([...selectedIds]);
+      const result = (data as { success: boolean; data: { deleted: number; failed: number; errors: string[] } }).data;
+      addToast(`已删除 ${result.deleted} 个密码项${result.failed > 0 ? `，${result.failed} 个失败` : ''}`);
+      exitMultiSelect();
+      await Promise.all([refreshAll(selectedVaultId), refreshItems()]);
+    } catch (err) {
+      addToast(`批量删除失败: ${getErrorMessage(err)}`, 'error');
+    } finally {
+      setBatchLoading(false);
+    }
+  };
+
+  const handleBatchMove = async () => {
+    if (selectedIds.size === 0) return;
+    setBatchLoading(true);
+    try {
+      const { data } = await vaultApi.batchMoveToFolder([...selectedIds], batchMoveFolderId);
+      const result = (data as { success: boolean; data: { moved: number; failed: number; errors: string[] } }).data;
+      addToast(`已移动 ${result.moved} 个密码项${result.failed > 0 ? `，${result.failed} 个失败` : ''}`);
+      setBatchMoveDialogOpen(false);
+      setBatchMoveFolderId(null);
+      exitMultiSelect();
+      await Promise.all([refreshAll(selectedVaultId), refreshItems()]);
+    } catch (err) {
+      addToast(`批量移动失败: ${getErrorMessage(err)}`, 'error');
+    } finally {
+      setBatchLoading(false);
+    }
+  };
+
+  const handleBatchTags = async () => {
+    if (selectedIds.size === 0 || batchTagInput.length === 0) return;
+    setBatchLoading(true);
+    try {
+      const api = batchTagAction === 'add' ? vaultApi.batchAddTags : vaultApi.batchRemoveTags;
+      const { data } = await api([...selectedIds], batchTagInput);
+      const result = (data as { success: boolean; data: { updated: number; failed: number; errors: string[] } }).data;
+      const actionText = batchTagAction === 'add' ? '添加' : '移除';
+      addToast(`已${actionText}标签 ${result.updated} 个密码项${result.failed > 0 ? `，${result.failed} 个失败` : ''}`);
+      setBatchTagDialogOpen(false);
+      setBatchTagInput([]);
+      exitMultiSelect();
+      await Promise.all([refreshAll(selectedVaultId), refreshItems()]);
+    } catch (err) {
+      addToast(`批量标签操作失败: ${getErrorMessage(err)}`, 'error');
+    } finally {
+      setBatchLoading(false);
+    }
+  };
+
+  const handleBatchMoveToVault = async () => {
+    if (selectedIds.size === 0 || !masterPassword) return;
+    setBatchLoading(true);
+    try {
+      const { data } = await vaultApi.batchMoveToVault([...selectedIds], batchMoveVaultId, masterPassword);
+      const result = (data as { success: boolean; data: { moved: number; failed: number; errors: string[] } }).data;
+      addToast(`已移动 ${result.moved} 个密码项到密码库${result.failed > 0 ? `，${result.failed} 个失败` : ''}`);
+      setBatchMoveVaultDialogOpen(false);
+      setBatchMoveVaultId(null);
+      exitMultiSelect();
+      await Promise.all([refreshAll(selectedVaultId), refreshItems()]);
+    } catch (err) {
+      addToast(`批量移动到密码库失败: ${getErrorMessage(err)}`, 'error');
+    } finally {
+      setBatchLoading(false);
+    }
+  };
+
+  const handleBatchRestore = async () => {
+    if (selectedIds.size === 0) return;
+    if (!confirm(`确定恢复选中的 ${selectedIds.size} 个密码项？`)) return;
+    setBatchLoading(true);
+    try {
+      const { data } = await vaultApi.batchRestore([...selectedIds]);
+      const result = (data as { success: boolean; data: { restored: number; failed: number; errors: string[] } }).data;
+      addToast(`已恢复 ${result.restored} 个密码项${result.failed > 0 ? `，${result.failed} 个失败` : ''}`);
+      exitMultiSelect();
+      await Promise.all([refreshAll(selectedVaultId), refreshItems()]);
+    } catch (err) {
+      addToast(`批量恢复失败: ${getErrorMessage(err)}`, 'error');
+    } finally {
+      setBatchLoading(false);
     }
   };
 
@@ -791,6 +927,16 @@ export function VaultPage() {
             添加密码
           </Button>
 
+          <Tooltip title={multiSelectMode ? '退出多选' : '多选模式'}>
+            <IconButton
+              size="small"
+              color={multiSelectMode ? 'primary' : 'default'}
+              onClick={toggleMultiSelect}
+            >
+              {multiSelectMode ? <Close /> : <CheckCircle />}
+            </IconButton>
+          </Tooltip>
+
           <IconButton onClick={(e) => setAnchorEl(e.currentTarget)} size="small">
             <MoreVert />
           </IconButton>
@@ -822,6 +968,79 @@ export function VaultPage() {
 
         {/* 标签筛选条 */}
         <TagChips />
+
+        {/* 多选操作工具栏 */}
+        {multiSelectMode && (
+          <Fade in={multiSelectMode}>
+            <Box sx={{
+              display: 'flex', alignItems: 'center', gap: 1, mt: 1, mb: 1,
+              p: 1.5, borderRadius: 2, bgcolor: 'primary.main', color: 'primary.contrastText',
+            }}>
+              <Checkbox
+                checked={selectedIds.size === filteredItems.length && filteredItems.length > 0}
+                indeterminate={selectedIds.size > 0 && selectedIds.size < filteredItems.length}
+                onChange={toggleSelectAll}
+                sx={{ color: 'primary.contrastText', '&.Mui-checked': { color: 'primary.contrastText' } }}
+              />
+              <Typography variant="body2" sx={{ fontWeight: 600, mr: 1 }}>
+                已选 {selectedIds.size} / {filteredItems.length} 项
+              </Typography>
+              <Button
+                size="small" variant="outlined" startIcon={<Folder />}
+                disabled={selectedIds.size === 0}
+                onClick={() => { setBatchMoveFolderId(null); setBatchMoveDialogOpen(true); }}
+                sx={{ color: 'primary.contrastText', borderColor: 'primary.contrastText', '&:hover': { borderColor: 'primary.contrastText', bgcolor: 'rgba(255,255,255,0.1)' } }}
+              >
+                文件夹
+              </Button>
+              <Button
+                size="small" variant="outlined" startIcon={<VpnKey />}
+                disabled={selectedIds.size === 0}
+                onClick={() => { setBatchMoveVaultId(null); setBatchMoveVaultDialogOpen(true); }}
+                sx={{ color: 'primary.contrastText', borderColor: 'primary.contrastText', '&:hover': { borderColor: 'primary.contrastText', bgcolor: 'rgba(255,255,255,0.1)' } }}
+              >
+                密码库
+              </Button>
+              <Button
+                size="small" variant="outlined" startIcon={<Label />}
+                disabled={selectedIds.size === 0}
+                onClick={() => { setBatchTagAction('add'); setBatchTagInput([]); setBatchTagDialogOpen(true); }}
+                sx={{ color: 'primary.contrastText', borderColor: 'primary.contrastText', '&:hover': { borderColor: 'primary.contrastText', bgcolor: 'rgba(255,255,255,0.1)' } }}
+              >
+                加标签
+              </Button>
+              <Button
+                size="small" variant="outlined" startIcon={<Label />}
+                disabled={selectedIds.size === 0}
+                onClick={() => { setBatchTagAction('remove'); setBatchTagInput([]); setBatchTagDialogOpen(true); }}
+                sx={{ color: 'primary.contrastText', borderColor: 'primary.contrastText', '&:hover': { borderColor: 'primary.contrastText', bgcolor: 'rgba(255,255,255,0.1)' } }}
+              >
+                去标签
+              </Button>
+              <Button
+                size="small" variant="outlined" startIcon={<AutoAwesome />}
+                disabled={selectedIds.size === 0 || batchLoading}
+                onClick={handleBatchRestore}
+                sx={{ color: 'primary.contrastText', borderColor: 'primary.contrastText', '&:hover': { borderColor: 'primary.contrastText', bgcolor: 'rgba(255,255,255,0.1)' } }}
+              >
+                恢复
+              </Button>
+              <Button
+                size="small" variant="outlined" startIcon={<Delete />}
+                disabled={selectedIds.size === 0 || batchLoading}
+                onClick={handleBatchDelete}
+                sx={{ color: 'error.contrastText', borderColor: 'error.main', '&:hover': { borderColor: 'error.main', bgcolor: 'rgba(255,255,255,0.1)' } }}
+              >
+                删除
+              </Button>
+              <Box sx={{ flexGrow: 1 }} />
+              <Button size="small" onClick={exitMultiSelect}
+                sx={{ color: 'primary.contrastText' }}>
+                取消
+              </Button>
+            </Box>
+          </Fade>
+        )}
 
         {/* 内容区 */}
         <Box sx={{ mt: 2 }}>
@@ -856,30 +1075,44 @@ export function VaultPage() {
                     <ListItem
                       secondaryAction={
                         <Box sx={{ display: 'flex', gap: 0.5 }}>
-                          <Tooltip title={revealedItems.has(item.id) ? '隐藏密码' : '显示密码'}>
-                            <IconButton onClick={() => toggleReveal(item.id)}>
-                              {revealedItems.has(item.id) ? <VisibilityOff /> : <Visibility />}
-                            </IconButton>
-                          </Tooltip>
-                          <Tooltip title="复制密码">
-                            <IconButton onClick={() => handleCopy(item.password, '密码')}>
-                              <ContentCopy />
-                            </IconButton>
-                          </Tooltip>
-                          <Tooltip title="查看详情">
-                            <IconButton onClick={() => handleViewItem(item)}>
-                              <Edit />
-                            </IconButton>
-                          </Tooltip>
-                          <Tooltip title="删除">
-                            <IconButton onClick={() => handleDelete(item.id)}>
-                              <Delete />
-                            </IconButton>
-                          </Tooltip>
+                          {!multiSelectMode && (
+                            <>
+                              <Tooltip title={revealedItems.has(item.id) ? '隐藏密码' : '显示密码'}>
+                                <IconButton onClick={() => toggleReveal(item.id)}>
+                                  {revealedItems.has(item.id) ? <VisibilityOff /> : <Visibility />}
+                                </IconButton>
+                              </Tooltip>
+                              <Tooltip title="复制密码">
+                                <IconButton onClick={() => handleCopy(item.password, '密码')}>
+                                  <ContentCopy />
+                                </IconButton>
+                              </Tooltip>
+                              <Tooltip title="查看详情">
+                                <IconButton onClick={() => handleViewItem(item)}>
+                                  <Edit />
+                                </IconButton>
+                              </Tooltip>
+                              <Tooltip title="删除">
+                                <IconButton onClick={() => handleDelete(item.id)}>
+                                  <Delete />
+                                </IconButton>
+                              </Tooltip>
+                            </>
+                          )}
                         </Box>
                       }
                     >
-                      <ListItemButton onClick={() => handleViewItem(item)} sx={{ borderRadius: 2 }}>
+                      {multiSelectMode && (
+                        <Checkbox
+                          checked={selectedIds.has(item.id)}
+                          onChange={() => toggleSelectItem(item.id)}
+                          onClick={(e) => e.stopPropagation()}
+                        />
+                      )}
+                      <ListItemButton
+                        onClick={() => multiSelectMode ? toggleSelectItem(item.id) : handleViewItem(item)}
+                        sx={{ borderRadius: 2 }}
+                      >
                         <ListItemIcon>
                           {item.url ? <LinkIcon color="primary" /> : <VpnKey color="action" />}
                         </ListItemIcon>
@@ -922,10 +1155,23 @@ export function VaultPage() {
               gap: 2,
             }}>
               {filteredItems.map((item) => (
-                <Card key={item.id} sx={{ borderRadius: 3, cursor: 'pointer' }}
-                  onClick={() => handleViewItem(item)}>
+                <Card key={item.id}
+                  sx={{
+                    borderRadius: 3, cursor: 'pointer',
+                    border: multiSelectMode && selectedIds.has(item.id) ? '2px solid' : '2px solid transparent',
+                    borderColor: multiSelectMode && selectedIds.has(item.id) ? 'primary.main' : 'transparent',
+                  }}
+                  onClick={() => multiSelectMode ? toggleSelectItem(item.id) : handleViewItem(item)}>
                   <CardContent sx={{ pb: 1, '&:last-child': { pb: 1 } }}>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
+                      {multiSelectMode && (
+                        <Checkbox
+                          checked={selectedIds.has(item.id)}
+                          onChange={() => toggleSelectItem(item.id)}
+                          onClick={(e) => e.stopPropagation()}
+                          size="small"
+                        />
+                      )}
                       {item.url ? <LinkIcon color="primary" fontSize="small" /> : <VpnKey color="action" fontSize="small" />}
                       <Typography variant="subtitle1" fontWeight={600} noWrap>
                         {item.title}
@@ -950,23 +1196,25 @@ export function VaultPage() {
                       </Box>
                     )}
                   </CardContent>
-                  <Box sx={{ display: 'flex', justifyContent: 'flex-end', px: 1, pb: 1 }}>
-                    <Tooltip title={revealedItems.has(item.id) ? '隐藏密码' : '显示密码'}>
-                      <IconButton size="small" onClick={(e) => { e.stopPropagation(); toggleReveal(item.id); }}>
-                        {revealedItems.has(item.id) ? <VisibilityOff fontSize="small" /> : <Visibility fontSize="small" />}
-                      </IconButton>
-                    </Tooltip>
-                    <Tooltip title="复制密码">
-                      <IconButton size="small" onClick={(e) => { e.stopPropagation(); handleCopy(item.password, '密码'); }}>
-                        <ContentCopy fontSize="small" />
-                      </IconButton>
-                    </Tooltip>
-                    <Tooltip title="删除">
-                      <IconButton size="small" onClick={(e) => { e.stopPropagation(); handleDelete(item.id); }}>
-                        <Delete fontSize="small" />
-                      </IconButton>
-                    </Tooltip>
-                  </Box>
+                  {!multiSelectMode && (
+                    <Box sx={{ display: 'flex', justifyContent: 'flex-end', px: 1, pb: 1 }}>
+                      <Tooltip title={revealedItems.has(item.id) ? '隐藏密码' : '显示密码'}>
+                        <IconButton size="small" onClick={(e) => { e.stopPropagation(); toggleReveal(item.id); }}>
+                          {revealedItems.has(item.id) ? <VisibilityOff fontSize="small" /> : <Visibility fontSize="small" />}
+                        </IconButton>
+                      </Tooltip>
+                      <Tooltip title="复制密码">
+                        <IconButton size="small" onClick={(e) => { e.stopPropagation(); handleCopy(item.password, '密码'); }}>
+                          <ContentCopy fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                      <Tooltip title="删除">
+                        <IconButton size="small" onClick={(e) => { e.stopPropagation(); handleDelete(item.id); }}>
+                          <Delete fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                    </Box>
+                  )}
                 </Card>
               ))}
             </Box>
@@ -1254,6 +1502,90 @@ export function VaultPage() {
             sx={{ textTransform: 'none' }}
           >
             导出
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* 批量移动到文件夹对话框 */}
+      <Dialog open={batchMoveDialogOpen} onClose={() => setBatchMoveDialogOpen(false)} maxWidth="xs" fullWidth>
+        <DialogTitle>移动到文件夹</DialogTitle>
+        <DialogContent>
+          <FormControl size="small" fullWidth sx={{ mt: 1 }}>
+            <InputLabel>目标文件夹</InputLabel>
+            <Select
+              value={batchMoveFolderId ?? ''}
+              label="目标文件夹"
+              onChange={(e) => setBatchMoveFolderId(e.target.value || null)}
+            >
+              <MuiMenuItem value="">未分类</MuiMenuItem>
+              {folders
+                .filter((f) => selectedVaultId ? f.vaultId === selectedVaultId : !f.vaultId)
+                .map((f) => (
+                  <MuiMenuItem key={f.id} value={f.id}>{f.name}</MuiMenuItem>
+                ))}
+            </Select>
+          </FormControl>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+            将把选中的 {selectedIds.size} 个密码项移动到此文件夹
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setBatchMoveDialogOpen(false)}>取消</Button>
+          <Button variant="contained" onClick={handleBatchMove} disabled={batchLoading}>
+            移动
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* 批量移动到密码库对话框 */}
+      <Dialog open={batchMoveVaultDialogOpen} onClose={() => setBatchMoveVaultDialogOpen(false)} maxWidth="xs" fullWidth>
+        <DialogTitle>移动到密码库</DialogTitle>
+        <DialogContent>
+          <Alert severity="warning" sx={{ mb: 2 }}>
+            移动到不同密码库需要重新加密数据，请确保主密码正确。
+          </Alert>
+          <FormControl size="small" fullWidth sx={{ mt: 1 }}>
+            <InputLabel>目标密码库</InputLabel>
+            <Select
+              value={batchMoveVaultId ?? ''}
+              label="目标密码库"
+              onChange={(e) => setBatchMoveVaultId(e.target.value || null)}
+            >
+              <MuiMenuItem value="">个人密码库</MuiMenuItem>
+              {myVaults.map((v) => (
+                <MuiMenuItem key={v.id} value={v.id}>{v.name}</MuiMenuItem>
+              ))}
+            </Select>
+          </FormControl>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+            将把选中的 {selectedIds.size} 个密码项移动到此密码库
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setBatchMoveVaultDialogOpen(false)}>取消</Button>
+          <Button variant="contained" onClick={handleBatchMoveToVault} disabled={batchLoading}>
+            移动
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* 批量标签操作对话框 */}
+      <Dialog open={batchTagDialogOpen} onClose={() => setBatchTagDialogOpen(false)} maxWidth="xs" fullWidth>
+        <DialogTitle>{batchTagAction === 'add' ? '添加标签' : '移除标签'}</DialogTitle>
+        <DialogContent>
+          <TagInput
+            value={batchTagInput}
+            onChange={setBatchTagInput}
+            label={batchTagAction === 'add' ? '要添加的标签' : '要移除的标签'}
+          />
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+            将对选中的 {selectedIds.size} 个密码项{batchTagAction === 'add' ? '添加' : '移除'}以上标签
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setBatchTagDialogOpen(false)}>取消</Button>
+          <Button variant="contained" onClick={handleBatchTags} disabled={batchLoading || batchTagInput.length === 0}>
+            {batchTagAction === 'add' ? '添加' : '移除'}
           </Button>
         </DialogActions>
       </Dialog>

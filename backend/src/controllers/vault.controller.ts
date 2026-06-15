@@ -279,6 +279,209 @@ export async function getExpiring(req: AuthRequest, res: Response): Promise<void
   }
 }
 
+export async function batchDeleteItems(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const { itemIds } = req.body;
+    if (!Array.isArray(itemIds) || itemIds.length === 0) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'itemIds 必须是非空数组' },
+      });
+      return;
+    }
+
+    const result = await vaultService.batchDelete(req.userId!, itemIds);
+
+    await auditService.log(req.userId!, 'BATCH_DELETE', {
+      resourceType: 'vault_item',
+      ipAddress: getClientIp(req),
+      userAgent: getUserAgent(req),
+      details: { count: result.deleted },
+    });
+
+    res.json({ success: true, data: result });
+  } catch (err) {
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: '批量删除失败' },
+    });
+  }
+}
+
+export async function batchMoveToFolder(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const { itemIds, folderId } = req.body;
+    if (!Array.isArray(itemIds) || itemIds.length === 0) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'itemIds 必须是非空数组' },
+      });
+      return;
+    }
+
+    const result = await vaultService.batchMoveToFolder(req.userId!, itemIds, folderId ?? null);
+
+    await auditService.log(req.userId!, 'BATCH_MOVE', {
+      resourceType: 'vault_item',
+      ipAddress: getClientIp(req),
+      userAgent: getUserAgent(req),
+      details: { count: result.moved, folderId: folderId ?? null },
+    });
+
+    res.json({ success: true, data: result });
+  } catch (err) {
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: '批量移动失败' },
+    });
+  }
+}
+
+export async function batchAddTags(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const { itemIds, tags } = req.body;
+    if (!Array.isArray(itemIds) || itemIds.length === 0) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'itemIds 必须是非空数组' },
+      });
+      return;
+    }
+    if (!Array.isArray(tags) || tags.length === 0) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'tags 必须是非空数组' },
+      });
+      return;
+    }
+
+    const result = await vaultService.batchAddTags(req.userId!, itemIds, tags);
+
+    await auditService.log(req.userId!, 'BATCH_ADD_TAGS', {
+      resourceType: 'vault_item',
+      ipAddress: getClientIp(req),
+      userAgent: getUserAgent(req),
+      details: { count: result.updated, tags },
+    });
+
+    res.json({ success: true, data: result });
+  } catch (err) {
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: '批量添加标签失败' },
+    });
+  }
+}
+
+export async function batchRemoveTags(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const { itemIds, tags } = req.body;
+    if (!Array.isArray(itemIds) || itemIds.length === 0) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'itemIds 必须是非空数组' },
+      });
+      return;
+    }
+    if (!Array.isArray(tags) || tags.length === 0) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'tags 必须是非空数组' },
+      });
+      return;
+    }
+
+    const result = await vaultService.batchRemoveTags(req.userId!, itemIds, tags);
+
+    await auditService.log(req.userId!, 'BATCH_REMOVE_TAGS', {
+      resourceType: 'vault_item',
+      ipAddress: getClientIp(req),
+      userAgent: getUserAgent(req),
+      details: { count: result.updated, tags },
+    });
+
+    res.json({ success: true, data: result });
+  } catch (err) {
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: '批量移除标签失败' },
+    });
+  }
+}
+
+export async function batchMoveToVault(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const { itemIds, targetVaultId, masterPassword } = req.body;
+    if (!Array.isArray(itemIds) || itemIds.length === 0) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'itemIds 必须是非空数组' },
+      });
+      return;
+    }
+    if (!masterPassword) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'masterPassword 是移动密码库所必需的' },
+      });
+      return;
+    }
+
+    const result = await vaultService.batchMoveToVault(req.userId!, itemIds, targetVaultId ?? null, masterPassword);
+
+    await auditService.log(req.userId!, 'BATCH_MOVE_VAULT', {
+      resourceType: 'vault_item',
+      ipAddress: getClientIp(req),
+      userAgent: getUserAgent(req),
+      details: { count: result.moved, targetVaultId: targetVaultId ?? 'personal' },
+    });
+
+    res.json({ success: true, data: result });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : '';
+    if (message === 'VAULT_PERMISSION_DENIED') {
+      res.status(403).json({
+        success: false,
+        error: { code: 'VAULT_PERMISSION_DENIED', message: '无权操作该密码库' },
+      });
+      return;
+    }
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: '批量移动到密码库失败' },
+    });
+  }
+}
+
+export async function batchRestoreItems(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const { itemIds } = req.body;
+    if (!Array.isArray(itemIds) || itemIds.length === 0) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'itemIds 必须是非空数组' },
+      });
+      return;
+    }
+
+    const result = await vaultService.batchRestore(req.userId!, itemIds);
+
+    await auditService.log(req.userId!, 'BATCH_RESTORE', {
+      resourceType: 'vault_item',
+      ipAddress: getClientIp(req),
+      userAgent: getUserAgent(req),
+      details: { count: result.restored },
+    });
+
+    res.json({ success: true, data: result });
+  } catch (err) {
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: '批量恢复失败' },
+    });
+  }
+}
+
 export async function exportItems(req: AuthRequest, res: Response): Promise<void> {
   try {
     const { masterPassword, vaultId, plaintext } = req.query;

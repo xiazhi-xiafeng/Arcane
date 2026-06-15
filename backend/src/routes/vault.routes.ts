@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { listItems, createItem, getItem, updateItem, deleteItem, getTags, getExpiring, searchByUrl, exportItems, importItems } from '../controllers/vault.controller.js';
+import { listItems, createItem, getItem, updateItem, deleteItem, getTags, getExpiring, searchByUrl, exportItems, importItems, batchDeleteItems, batchMoveToFolder, batchAddTags, batchRemoveTags, batchMoveToVault, batchRestoreItems } from '../controllers/vault.controller.js';
 import { authMiddleware } from '../middleware/auth.js';
 
 export const vaultRouter = Router();
@@ -17,3 +17,11 @@ vaultRouter.get('/expiring', getExpiring);
 vaultRouter.get('/search-by-url', searchByUrl);
 vaultRouter.get('/export', exportItems);
 vaultRouter.post('/import', importItems);
+
+// 批量操作
+vaultRouter.post('/items/batch/delete', batchDeleteItems);
+vaultRouter.post('/items/batch/move', batchMoveToFolder);
+vaultRouter.post('/items/batch/move-vault', batchMoveToVault);
+vaultRouter.post('/items/batch/restore', batchRestoreItems);
+vaultRouter.post('/items/batch/tags/add', batchAddTags);
+vaultRouter.post('/items/batch/tags/remove', batchRemoveTags);

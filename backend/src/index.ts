@@ -2,6 +2,8 @@ import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import { authRouter } from './routes/auth.routes.js';
 import { vaultRouter } from './routes/vault.routes.js';
 import { settingsRouter } from './routes/settings.routes.js';
@@ -61,6 +63,21 @@ app.use('/api/v1/org', orgRouter);
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
+
+// 生产环境：提供前端静态文件
+if (process.env.NODE_ENV === 'production') {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const frontendDist = path.resolve(__dirname, '../../frontend/dist');
+  app.use(express.static(frontendDist));
+  // SPA fallback：非 /api 路由返回 index.html
+  app.get('*', (req, res) => {
+    if (req.path.startsWith('/api')) {
+      res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'API endpoint not found' } });
+      return;
+    }
+    res.sendFile(path.join(frontendDist, 'index.html'));
+  });
+}
 
 // 错误处理
 app.use(errorHandler);

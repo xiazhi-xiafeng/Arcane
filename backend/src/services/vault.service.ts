@@ -1348,6 +1348,311 @@ export class VaultService {
     return { foldersImported, itemsImported, itemsUpdated, itemsSkipped };
   }
 
+  // ─── 批量操作 ───
+
+  /** 批量删除密码项（软删除） */
+  async batchDelete(userId: string, itemIds: string[]): Promise<{ deleted: number; failed: number; errors: string[] }> {
+    console.info('[Vault-Service] batchDelete() | userId=%s | count=%d', userId, itemIds.length);
+    const db = getDb();
+    let deleted = 0;
+    const errors: string[] = [];
+
+    for (const id of itemIds) {
+      try {
+        const existing = db.select({ userId: vaultItems.userId, vaultId: vaultItems.vaultId })
+          .from(vaultItems).where(and(eq(vaultItems.id, id), isNull(vaultItems.deletedAt))).limit(1).get();
+        if (!existing) {
+          errors.push(`项 ${id} 不存在`);
+          continue;
+        }
+
+        // 权限检查
+        if (existing.vaultId) {
+          this.requireVaultAccess(userId, existing.vaultId, 'manage');
+        } else if (existing.userId !== userId) {
+          errors.push(`项 ${id} 无权删除`);
+          continue;
+        }
+
+        const deleteCondition = existing.vaultId
+          ? and(eq(vaultItems.id, id), eq(vaultItems.vaultId, existing.vaultId))
+          : and(eq(vaultItems.id, id), eq(vaultItems.userId, userId));
+
+        await db.update(vaultItems).set({ deletedAt: new Date().toISOString() }).where(deleteCondition);
+        deleted++;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        errors.push(`项 ${id}: ${msg}`);
+      }
+    }
+
+    console.info('[Vault-Service] batchDelete() 完成 | deleted=%d | failed=%d', deleted, errors.length);
+    return { deleted, failed: errors.length, errors };
+  }
+
+  /** 批量移动到文件夹 */
+  async batchMoveToFolder(userId: string, itemIds: string[], folderId: string | null): Promise<{ moved: number; failed: number; errors: string[] }> {
+    console.info('[Vault-Service] batchMoveToFolder() | userId=%s | count=%d | folderId=%s', userId, itemIds.length, folderId ?? '未分类');
+    const db = getDb();
+    const now = new Date().toISOString();
+    let moved = 0;
+    const errors: string[] = [];
+
+    for (const id of itemIds) {
+      try {
+        const existing = db.select({ userId: vaultItems.userId, vaultId: vaultItems.vaultId })
+          .from(vaultItems).where(and(eq(vaultItems.id, id), isNull(vaultItems.deletedAt))).limit(1).get();
+        if (!existing) {
+          errors.push(`项 ${id} 不存在`);
+          continue;
+        }
+
+        // 权限检查
+        if (existing.vaultId) {
+          this.requireVaultAccess(userId, existing.vaultId, 'edit');
+        } else if (existing.userId !== userId) {
+          errors.push(`项 ${id} 无权编辑`);
+          continue;
+        }
+
+        await db.update(vaultItems).set({ folderId, updatedAt: now }).where(eq(vaultItems.id, id));
+        moved++;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        errors.push(`项 ${id}: ${msg}`);
+      }
+    }
+
+    console.info('[Vault-Service] batchMoveToFolder() 完成 | moved=%d | failed=%d', moved, errors.length);
+    return { moved, failed: errors.length, errors };
+  }
+
+  /** 批量添加标签（合并，不覆盖已有标签） */
+  async batchAddTags(userId: string, itemIds: string[], tagsToAdd: string[]): Promise<{ updated: number; failed: number; errors: string[] }> {
+    console.info('[Vault-Service] batchAddTags() | userId=%s | count=%d | tags=%s', userId, itemIds.length, JSON.stringify(tagsToAdd));
+    const db = getDb();
+    const now = new Date().toISOString();
+    let updated = 0;
+    const errors: string[] = [];
+
+    for (const id of itemIds) {
+      try {
+        const existing = db.select({ userId: vaultItems.userId, vaultId: vaultItems.vaultId, tags: vaultItems.tags })
+          .from(vaultItems).where(and(eq(vaultItems.id, id), isNull(vaultItems.deletedAt))).limit(1).get();
+        if (!existing) {
+          errors.push(`项 ${id} 不存在`);
+          continue;
+        }
+
+        // 权限检查
+        if (existing.vaultId) {
+          this.requireVaultAccess(userId, existing.vaultId, 'edit');
+        } else if (existing.userId !== userId) {
+          errors.push(`项 ${id} 无权编辑`);
+          continue;
+        }
+
+        const currentTags = this.parseTagsSafely(existing.tags, id);
+        const mergedTags = [...new Set([...currentTags, ...tagsToAdd])];
+
+        await db.update(vaultItems).set({ tags: JSON.stringify(mergedTags), updatedAt: now }).where(eq(vaultItems.id, id));
+        updated++;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        errors.push(`项 ${id}: ${msg}`);
+      }
+    }
+
+    console.info('[Vault-Service] batchAddTags() 完成 | updated=%d | failed=%d', updated, errors.length);
+    return { updated, failed: errors.length, errors };
+  }
+
+  /** 批量移除标签 */
+  async batchRemoveTags(userId: string, itemIds: string[], tagsToRemove: string[]): Promise<{ updated: number; failed: number; errors: string[] }> {
+    console.info('[Vault-Service] batchRemoveTags() | userId=%s | count=%d | tags=%s', userId, itemIds.length, JSON.stringify(tagsToRemove));
+    const db = getDb();
+    const now = new Date().toISOString();
+    let updated = 0;
+    const errors: string[] = [];
+    const removeSet = new Set(tagsToRemove.map(t => t.toLowerCase()));
+
+    for (const id of itemIds) {
+      try {
+        const existing = db.select({ userId: vaultItems.userId, vaultId: vaultItems.vaultId, tags: vaultItems.tags })
+          .from(vaultItems).where(and(eq(vaultItems.id, id), isNull(vaultItems.deletedAt))).limit(1).get();
+        if (!existing) {
+          errors.push(`项 ${id} 不存在`);
+          continue;
+        }
+
+        // 权限检查
+        if (existing.vaultId) {
+          this.requireVaultAccess(userId, existing.vaultId, 'edit');
+        } else if (existing.userId !== userId) {
+          errors.push(`项 ${id} 无权编辑`);
+          continue;
+        }
+
+        const currentTags = this.parseTagsSafely(existing.tags, id);
+        const filteredTags = currentTags.filter(t => !removeSet.has(t.toLowerCase()));
+
+        await db.update(vaultItems).set({ tags: JSON.stringify(filteredTags), updatedAt: now }).where(eq(vaultItems.id, id));
+        updated++;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        errors.push(`项 ${id}: ${msg}`);
+      }
+    }
+
+    console.info('[Vault-Service] batchRemoveTags() 完成 | updated=%d | failed=%d', updated, errors.length);
+    return { updated, failed: errors.length, errors };
+  }
+
+  /** 批量移动到密码库（需要重新加密，因为不同密码库使用不同密钥） */
+  async batchMoveToVault(userId: string, itemIds: string[], targetVaultId: string | null, masterPassword: string): Promise<{ moved: number; failed: number; errors: string[] }> {
+    console.info('[Vault-Service] batchMoveToVault() | userId=%s | count=%d | targetVaultId=%s', userId, itemIds.length, targetVaultId ?? 'personal');
+    const db = getDb();
+    let moved = 0;
+    const errors: string[] = [];
+
+    // 验证目标密码库权限
+    if (targetVaultId) {
+      this.requireVaultAccess(userId, targetVaultId, 'edit');
+    }
+
+    for (const id of itemIds) {
+      try {
+        const existing = db.select({
+          userId: vaultItems.userId, vaultId: vaultItems.vaultId,
+          title: vaultItems.title, username: vaultItems.username,
+          password: vaultItems.password, url: vaultItems.url,
+          notes: vaultItems.notes, tags: vaultItems.tags,
+          folderId: vaultItems.folderId, expiresAt: vaultItems.expiresAt,
+          encryptionVersion: vaultItems.encryptionVersion,
+          salt: vaultItems.salt, aesIv: vaultItems.aesIv,
+          aesAuthTag: vaultItems.aesAuthTag, serpentIv: vaultItems.serpentIv,
+          hmacSignature: vaultItems.hmacSignature,
+        }).from(vaultItems).where(and(eq(vaultItems.id, id), isNull(vaultItems.deletedAt))).limit(1).get();
+        if (!existing) {
+          errors.push(`项 ${id} 不存在`);
+          continue;
+        }
+
+        // 源密码库权限检查
+        if (existing.vaultId) {
+          this.requireVaultAccess(userId, existing.vaultId, 'edit');
+        } else if (existing.userId !== userId) {
+          errors.push(`项 ${id} 无权编辑`);
+          continue;
+        }
+
+        // 同一密码库无需移动
+        if (existing.vaultId === targetVaultId) {
+          moved++;
+          continue;
+        }
+
+        // 解密源数据
+        const sourceKey = existing.vaultId
+          ? (await this.getVaultKey(existing.vaultId).catch(() => null)) ?? masterPassword
+          : masterPassword;
+
+        const titlePacket = this.unpackEncrypted(existing.title);
+        const decryptedTitle = await decryptPipeline(titlePacket, sourceKey, titlePacket.shamirShards.slice(0, 3));
+        const passPacket = this.unpackEncrypted(existing.password);
+        const decryptedPassword = await decryptPipeline(passPacket, sourceKey, passPacket.shamirShards.slice(0, 3));
+        let decryptedUsername: string | null = null;
+        if (existing.username) {
+          const packet = this.unpackEncrypted(existing.username);
+          decryptedUsername = await decryptPipeline(packet, sourceKey, packet.shamirShards.slice(0, 3));
+        }
+        let decryptedUrl: string | null = null;
+        if (existing.url) {
+          const packet = this.unpackEncrypted(existing.url);
+          decryptedUrl = await decryptPipeline(packet, sourceKey, packet.shamirShards.slice(0, 3));
+        }
+        let decryptedNotes: string | null = null;
+        if (existing.notes) {
+          const packet = this.unpackEncrypted(existing.notes);
+          decryptedNotes = await decryptPipeline(packet, sourceKey, packet.shamirShards.slice(0, 3));
+        }
+
+        // 用目标密码库密钥重新加密
+        const targetKey = targetVaultId
+          ? (await this.getVaultKey(targetVaultId).catch(() => null)) ?? masterPassword
+          : masterPassword;
+
+        const encTitle = await encryptPipeline(decryptedTitle, targetKey);
+        const encPassword = await encryptPipeline(decryptedPassword, targetKey);
+        const encUsername = decryptedUsername ? await encryptPipeline(decryptedUsername, targetKey) : null;
+        const encUrl = decryptedUrl ? await encryptPipeline(decryptedUrl, targetKey) : null;
+        const encNotes = decryptedNotes ? await encryptPipeline(decryptedNotes, targetKey) : null;
+
+        const now = new Date().toISOString();
+        await db.update(vaultItems).set({
+          vaultId: targetVaultId,
+          title: this.packEncrypted(encTitle),
+          username: encUsername ? this.packEncrypted(encUsername) : null,
+          password: this.packEncrypted(encPassword),
+          url: encUrl ? this.packEncrypted(encUrl) : null,
+          notes: encNotes ? this.packEncrypted(encNotes) : null,
+          salt: encPassword.salt,
+          aesIv: encPassword.aesIv,
+          aesAuthTag: encPassword.aesAuthTag,
+          serpentIv: encPassword.serpentIv,
+          hmacSignature: encPassword.hmacSignature,
+          folderId: null, // 移动到新密码库时清除文件夹关联
+          updatedAt: now,
+        }).where(eq(vaultItems.id, id));
+
+        moved++;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        errors.push(`项 ${id}: ${msg}`);
+      }
+    }
+
+    console.info('[Vault-Service] batchMoveToVault() 完成 | moved=%d | failed=%d', moved, errors.length);
+    return { moved, failed: errors.length, errors };
+  }
+
+  /** 批量恢复已软删除的密码项 */
+  async batchRestore(userId: string, itemIds: string[]): Promise<{ restored: number; failed: number; errors: string[] }> {
+    console.info('[Vault-Service] batchRestore() | userId=%s | count=%d', userId, itemIds.length);
+    const db = getDb();
+    let restored = 0;
+    const errors: string[] = [];
+
+    for (const id of itemIds) {
+      try {
+        const existing = db.select({ userId: vaultItems.userId, vaultId: vaultItems.vaultId })
+          .from(vaultItems).where(eq(vaultItems.id, id)).limit(1).get();
+        if (!existing) {
+          errors.push(`项 ${id} 不存在`);
+          continue;
+        }
+        if (!existing.userId) continue; // 已硬删除的数据
+
+        // 权限检查
+        if (existing.vaultId) {
+          this.requireVaultAccess(userId, existing.vaultId, 'manage');
+        } else if (existing.userId !== userId) {
+          errors.push(`项 ${id} 无权恢复`);
+          continue;
+        }
+
+        await db.update(vaultItems).set({ deletedAt: null, updatedAt: new Date().toISOString() }).where(eq(vaultItems.id, id));
+        restored++;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        errors.push(`项 ${id}: ${msg}`);
+      }
+    }
+
+    console.info('[Vault-Service] batchRestore() 完成 | restored=%d | failed=%d', restored, errors.length);
+    return { restored, failed: errors.length, errors };
+  }
+
   /** 将 EncryptedPacket 序列化为 JSON 字符串存储 */
   private packEncrypted(packet: EncryptedPacket): string {
     return JSON.stringify(packet);

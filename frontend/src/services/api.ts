@@ -122,6 +122,25 @@ export const vaultApi = {
 
   delete: (id: string) => api.delete(`/vault/items/${id}`),
 
+  // 批量操作
+  batchDelete: (itemIds: string[]) =>
+    api.post('/vault/items/batch/delete', { itemIds }),
+
+  batchMoveToFolder: (itemIds: string[], folderId: string | null) =>
+    api.post('/vault/items/batch/move', { itemIds, folderId }),
+
+  batchMoveToVault: (itemIds: string[], targetVaultId: string | null, masterPassword: string) =>
+    api.post('/vault/items/batch/move-vault', { itemIds, targetVaultId, masterPassword }),
+
+  batchRestore: (itemIds: string[]) =>
+    api.post('/vault/items/batch/restore', { itemIds }),
+
+  batchAddTags: (itemIds: string[], tags: string[]) =>
+    api.post('/vault/items/batch/tags/add', { itemIds, tags }),
+
+  batchRemoveTags: (itemIds: string[], tags: string[]) =>
+    api.post('/vault/items/batch/tags/remove', { itemIds, tags }),
+
   getExpiring: (daysAhead: number = 30) =>
     api.get('/vault/expiring', { params: { daysAhead } }),
 
