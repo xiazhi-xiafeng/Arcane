@@ -19,13 +19,12 @@ export const ACTION_LABELS: Record<string, string> = {
   BATCH_ADD_TAGS: '批量添加标签',
   BATCH_REMOVE_TAGS: '批量移除标签',
   BATCH_MOVE_VAULT: '批量移动到密码库',
-  BATCH_RESTORE: '批量恢复',
   EXPORT: '导出数据',
   IMPORT: '导入数据',
 };
 
 /** 默认日志保留天数（可通过 AUDIT_RETENTION_DAYS 环境变量覆盖） */
-const DEFAULT_RETENTION_DAYS = parseInt(process.env.AUDIT_RETENTION_DAYS || '90', 10);
+const DEFAULT_RETENTION_DAYS = parseInt(process.env.AUDIT_RETENTION_DAYS || '90', 10) || 90;
 
 export interface AuditLogEntry {
   id: string;

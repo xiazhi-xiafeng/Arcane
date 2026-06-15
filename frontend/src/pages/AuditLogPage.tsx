@@ -36,7 +36,6 @@ const ACTION_CONFIG: Record<string, { color: 'default' | 'primary' | 'success' |
   BATCH_ADD_TAGS: { color: 'info' },
   BATCH_REMOVE_TAGS: { color: 'info' },
   BATCH_MOVE_VAULT: { color: 'info' },
-  BATCH_RESTORE: { color: 'success' },
   EXPORT: { color: 'info' },
   IMPORT: { color: 'info' },
 };

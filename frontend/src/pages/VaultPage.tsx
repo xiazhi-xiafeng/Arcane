@@ -453,23 +453,6 @@ export function VaultPage() {
     }
   };
 
-  const handleBatchRestore = async () => {
-    if (selectedIds.size === 0) return;
-    if (!confirm(`确定恢复选中的 ${selectedIds.size} 个密码项？`)) return;
-    setBatchLoading(true);
-    try {
-      const { data } = await vaultApi.batchRestore([...selectedIds]);
-      const result = (data as { success: boolean; data: { restored: number; failed: number; errors: string[] } }).data;
-      addToast(`已恢复 ${result.restored} 个密码项${result.failed > 0 ? `，${result.failed} 个失败` : ''}`);
-      exitMultiSelect();
-      await Promise.all([refreshAll(selectedVaultId), refreshItems()]);
-    } catch (err) {
-      addToast(`批量恢复失败: ${getErrorMessage(err)}`, 'error');
-    } finally {
-      setBatchLoading(false);
-    }
-  };
-
   /** 解锁保险库 - 先服务端验证主密码 */
   const handleUnlock = async () => {
     if (!unlockInput) return;
@@ -996,14 +979,6 @@ export function VaultPage() {
                 sx={{ color: 'primary.contrastText', borderColor: 'primary.contrastText', '&:hover': { borderColor: 'primary.contrastText', bgcolor: 'rgba(255,255,255,0.1)' } }}
               >
                 去标签
-              </Button>
-              <Button
-                size="small" variant="outlined" startIcon={<AutoAwesome />}
-                disabled={selectedIds.size === 0 || batchLoading}
-                onClick={handleBatchRestore}
-                sx={{ color: 'primary.contrastText', borderColor: 'primary.contrastText', '&:hover': { borderColor: 'primary.contrastText', bgcolor: 'rgba(255,255,255,0.1)' } }}
-              >
-                恢复
               </Button>
               <Button
                 size="small" variant="outlined" startIcon={<Delete />}
