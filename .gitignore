@@ -11,7 +11,7 @@ build/
 .env
 .env.local
 .env.*.local
-*.env
+!.env.example
 
 # Database
 *.db
@@ -56,6 +56,10 @@ docker-compose.override.yml
 tmp/
 temp/
 *.tmp
+
+# Distribution archives
+*.tar.gz
+*.zip
 
 # Backup files
 *.backup

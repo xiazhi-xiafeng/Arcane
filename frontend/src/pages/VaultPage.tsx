@@ -611,26 +611,29 @@ export function VaultPage() {
   const parseExcelFile = (text: ArrayBuffer): { folders: Set<string>; items: Array<{ title: string; username?: string; password: string; url?: string; notes?: string; tags?: string[]; folderName?: string | null }> } => {
     const wb = XLSX.read(text, { type: 'array' });
     const ws = wb.Sheets[wb.SheetNames[0]];
-    const rows = XLSX.utils.sheet_to_json<Record<string, string>>(ws);
+    const rows = XLSX.utils.sheet_to_json<Record<string, string | number>>(ws);
 
     const folderSet = new Set<string>();
     const items: Array<{ title: string; username?: string; password: string; url?: string; notes?: string; tags?: string[]; folderName?: string | null }> = [];
 
     for (const row of rows) {
-      const title = row['标题']?.trim();
-      const password = row['密码']?.trim();
+      // Excel 数字单元格会被解析为 number，需统一转为 string
+      const cell = (v: string | number | undefined): string | undefined =>
+        v == null ? undefined : String(v);
+      const title = cell(row['标题'])?.trim();
+      const password = cell(row['密码'])?.trim();
       if (!title || !password) continue;
 
-      const folderName = row['文件夹']?.trim() || null;
+      const folderName = cell(row['文件夹'])?.trim() || null;
       if (folderName) folderSet.add(folderName);
 
       items.push({
         title,
-        username: row['用户名']?.trim() || undefined,
+        username: cell(row['用户名'])?.trim() || undefined,
         password,
-        url: row['网址']?.trim() || undefined,
-        notes: row['备注']?.trim() || undefined,
-        tags: row['标签(逗号分隔)']?.split(/[,，]/).map((t) => t.trim()).filter(Boolean) || undefined,
+        url: cell(row['网址'])?.trim() || undefined,
+        notes: cell(row['备注'])?.trim() || undefined,
+        tags: cell(row['标签(逗号分隔)'])?.split(/[,，]/).map((t) => t.trim()).filter(Boolean) || undefined,
         folderName,
       });
     }
