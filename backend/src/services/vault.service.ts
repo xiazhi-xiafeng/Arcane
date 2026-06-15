@@ -240,32 +240,24 @@ export class VaultService {
             usedVaultKey = true;
           }
 
+          // 预解析加密包（避免重复解析）
+          const titlePacket = this.unpackEncrypted(row.title);
+          const passPacket = this.unpackEncrypted(row.password);
+          const userPacket = row.username ? this.unpackEncrypted(row.username) : null;
+          const urlPacket = row.url ? this.unpackEncrypted(row.url) : null;
+          const notesPacket = row.notes ? this.unpackEncrypted(row.notes) : null;
+
           const tryDecrypt = async (key: string): Promise<{
             title: string; password: string; username?: string; url?: string; notes?: string;
           }> => {
-            const titlePacket = this.unpackEncrypted(row.title);
-            const title = await decryptPipeline(titlePacket, key, titlePacket.shamirShards.slice(0, 3));
-
-            const passPacket = this.unpackEncrypted(row.password);
-            const password = await decryptPipeline(passPacket, key, passPacket.shamirShards.slice(0, 3));
-
-            let username: string | undefined;
-            if (row.username) {
-              const packet = this.unpackEncrypted(row.username);
-              username = await decryptPipeline(packet, key, packet.shamirShards.slice(0, 3));
-            }
-
-            let url: string | undefined;
-            if (row.url) {
-              const packet = this.unpackEncrypted(row.url);
-              url = await decryptPipeline(packet, key, packet.shamirShards.slice(0, 3));
-            }
-
-            let notes: string | undefined;
-            if (row.notes) {
-              const packet = this.unpackEncrypted(row.notes);
-              notes = await decryptPipeline(packet, key, packet.shamirShards.slice(0, 3));
-            }
+            // 并行解密所有字段
+            const [title, password, username, url, notes] = await Promise.all([
+              decryptPipeline(titlePacket, key, titlePacket.shamirShards.slice(0, 3)),
+              decryptPipeline(passPacket, key, passPacket.shamirShards.slice(0, 3)),
+              userPacket ? decryptPipeline(userPacket, key, userPacket.shamirShards.slice(0, 3)) : Promise.resolve(undefined),
+              urlPacket ? decryptPipeline(urlPacket, key, urlPacket.shamirShards.slice(0, 3)) : Promise.resolve(undefined),
+              notesPacket ? decryptPipeline(notesPacket, key, notesPacket.shamirShards.slice(0, 3)) : Promise.resolve(undefined),
+            ]);
 
             return { title, password, username, url, notes };
           };

@@ -112,18 +112,12 @@ export function VaultPage() {
       if (selectedVaultId) params.vaultId = selectedVaultId;
       if (masterPassword) params.masterPassword = masterPassword;
 
-      console.info('[VaultPage] refreshItems() | folderId=%s | tag=%s | vaultId=%s | decrypt=%s', selectedFolderId ?? '-', selectedTag ?? '-', selectedVaultId ?? '-', !!masterPassword);
       const { data } = await vaultApi.list(params);
       const items = (data as { success: boolean; data: { items: VaultItemRow[] } }).data?.items ?? [];
       setItems(items);
-      // 未按文件夹/标签过滤时，缓存总数
       if (!selectedFolderId && !selectedTag) {
         setTotalItemCount(items.length);
-        console.info('[VaultPage] totalItemCount 已更新 | count=%d', items.length);
-      } else {
-        console.info('[VaultPage] 跳过 totalItemCount 更新（有过滤条件） | folderId=%s | tag=%s | items=%d', selectedFolderId ?? '-', selectedTag ?? '-', items.length);
       }
-      console.info('[VaultPage] refreshItems() 完成 | items=%d | totalItemCount=%d', items.length, !selectedFolderId && !selectedTag ? items.length : -1);
     } catch (err) {
       console.error('[VaultPage] refreshItems 失败:', getErrorMessage(err));
       addToast(`加载密码项失败: ${getErrorMessage(err)}`, 'error');
@@ -136,7 +130,7 @@ export function VaultPage() {
       const result = (data as { success: boolean; data: Array<{ id: string; expiresAt: string; daysLeft: number }> }).data;
       setExpiringItems(result);
       if (result.length > 0) {
-        console.log('[VaultPage] 过期提醒: %d 个密码即将过期或已过期', result.length);
+        // 有过期提醒
       }
     } catch (err) {
       console.warn('[VaultPage] 获取过期提醒失败:', getErrorMessage(err));
@@ -264,13 +258,11 @@ export function VaultPage() {
   };
 
   const handleViewItem = async (item: VaultItemRow) => {
-    console.info('[VaultPage] handleViewItem() | itemId=%s', item.id);
     try {
       const { data } = await vaultApi.get(item.id, masterPassword!);
       const detail = (data as { success: boolean; data: VaultItemRow }).data;
       setSelectedItem(detail);
       setDialogOpen(true);
-      console.info('[VaultPage] handleViewItem() 解密成功 | itemId=%s', item.id);
     } catch (err) {
       console.error('[VaultPage] handleViewItem() 解密失败 | itemId=%s | error=%s', item.id, getErrorMessage(err));
       addToast(`解密失败: ${getErrorMessage(err)}`, 'error');
@@ -306,8 +298,6 @@ export function VaultPage() {
 
   const handleEditSave = async () => {
     try {
-      console.info('[VaultPage] handleEditSave() | mode=%s | title=%s | tags=%s | vaultId=%s',
-        editingItem ? 'update' : 'create', editForm.title, JSON.stringify(editForm.tags), editForm.vaultId ?? 'personal');
       if (editingItem) {
         // 编辑模式：调用 update API
         await vaultApi.update(editingItem.id, {
@@ -348,10 +338,8 @@ export function VaultPage() {
   };
 
   const handleDelete = async (id: string) => {
-    console.info('[VaultPage] handleDelete() | itemId=%s', id);
     try {
       await vaultApi.delete(id);
-      console.info('[VaultPage] 删除成功 | itemId=%s', id);
       addToast('密码项已删除');
       await Promise.all([refreshAll(selectedVaultId), refreshItems()]);
     } catch (err) {
@@ -487,13 +475,10 @@ export function VaultPage() {
     if (!unlockInput) return;
     setUnlockLoading(true);
     setUnlockError('');
-    console.log('[VaultPage] 开始验证主密码');
     try {
-      const { data, status } = await authApi.verifyMasterPassword(unlockInput);
-      console.log('[VaultPage] 验证响应:', { status, success: (data as { success: boolean }).success });
+      const { data } = await authApi.verifyMasterPassword(unlockInput);
       const result = (data as { success: boolean; data: { valid: boolean } }).data;
       if (result.valid) {
-        console.log('[VaultPage] 主密码验证通过，解锁保险库');
         setMasterPassword(unlockInput);
       } else {
         console.warn('[VaultPage] 主密码验证失败：密码不正确');
@@ -555,7 +540,6 @@ export function VaultPage() {
   /** 执行导出 */
   const handleExportConfirm = async () => {
     try {
-      console.log('[VaultPage] 开始导出数据, format=%s, plaintext=%s, vaultId=%s', exportFormat, exportPlaintext, selectedVaultId ?? '个人');
       const { data } = await exportApi.export(masterPassword!, selectedVaultId || undefined, exportFormat === 'xlsx' ? true : exportPlaintext);
       const exportData = (data as { success: boolean; data: object }).data;
 
@@ -611,7 +595,6 @@ export function VaultPage() {
         URL.revokeObjectURL(url);
       }
 
-      console.log('[VaultPage] 导出成功');
       setExportDialogOpen(false);
       addToast(exportPlaintext ? '数据已明文导出，请妥善保管！' : '数据已加密导出');
     } catch (err) {
@@ -677,7 +660,6 @@ export function VaultPage() {
     if (!file) return;
 
     try {
-      console.log('[VaultPage] 开始导入数据, 文件=%s 大小=%d', file.name, file.size);
       let importData: object;
 
       if (file.name.endsWith('.xlsx') || file.name.endsWith('.xls')) {
@@ -698,8 +680,6 @@ export function VaultPage() {
       const { data } = await exportApi.import(masterPassword!, importData, selectedVaultId || undefined);
       const result = (data as { success: boolean; data: { foldersImported: number; itemsImported: number; itemsUpdated: number; itemsSkipped: number } }).data;
 
-      console.log('[VaultPage] 导入完成: %d 文件夹, %d 新增, %d 更新, %d 跳过',
-        result.foldersImported, result.itemsImported, result.itemsUpdated, result.itemsSkipped);
       const parts: string[] = [];
       if (result.foldersImported > 0) parts.push(`${result.foldersImported} 个文件夹`);
       if (result.itemsImported > 0) parts.push(`${result.itemsImported} 个新增密码`);
@@ -1302,7 +1282,6 @@ export function VaultPage() {
             <TextField label="密码 *" type="password" value={editForm.password}
               onChange={(e) => {
                 const newPwd = e.target.value;
-                console.log('[VaultPage] 密码输入变更, 长度=%d', newPwd.length);
                 setEditForm({ ...editForm, password: newPwd });
               }}
               InputProps={{
@@ -1312,7 +1291,6 @@ export function VaultPage() {
                       <IconButton
                         size="small"
                         onClick={(e) => {
-                    console.log('[VaultPage] 打开密码生成器');
                     setGenAnchorEl(e.currentTarget as HTMLElement);
                   }}
                       >
@@ -1351,7 +1329,6 @@ export function VaultPage() {
             <TagInput
               value={editForm.tags}
               onChange={(tags) => {
-                console.info('[VaultPage] 标签变更: %s', JSON.stringify(tags));
                 setEditForm({ ...editForm, tags });
               }}
               label="标签"
@@ -1380,7 +1357,6 @@ export function VaultPage() {
               type="date"
               value={editForm.expiresAt}
               onChange={(e) => {
-                console.log('[VaultPage] 过期日期变更: %s', e.target.value);
                 setEditForm({ ...editForm, expiresAt: e.target.value });
               }}
               InputLabelProps={{ shrink: true }}
@@ -1405,10 +1381,8 @@ export function VaultPage() {
         anchorEl={genAnchorEl}
         onClose={() => setGenAnchorEl(null)}
         onFill={(pwd) => {
-          console.log('[VaultPage] 密码生成器填入, 长度=%d', pwd.length);
           setEditForm({ ...editForm, password: pwd });
           setGenAnchorEl(null);
-          console.log('[VaultPage] editForm.password 已更新');
         }}
       />
 

@@ -64,6 +64,7 @@ export const auditLogs = sqliteTable('audit_logs', {
   resourceId: text('resource_id'),
   ipAddress: text('ip_address'),
   userAgent: text('user_agent'),
+  details: text('details'),
   createdAt: text('created_at').notNull(),
 });
 

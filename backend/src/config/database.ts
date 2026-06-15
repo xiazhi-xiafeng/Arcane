@@ -230,6 +230,14 @@ export function getDb() {
       console.log('[DB] 迁移: 添加 folders.vault_id 列');
     }
 
+    // 迁移：为 audit_logs 表添加 details 列
+    const auditColumns = sqlite.prepare("PRAGMA table_info('audit_logs')").all() as Array<{ name: string }>;
+    const auditColumnNames = auditColumns.map((c) => c.name);
+    if (!auditColumnNames.includes('details')) {
+      sqlite.exec('ALTER TABLE audit_logs ADD COLUMN details TEXT');
+      console.log('[DB] 迁移: 添加 audit_logs.details 列');
+    }
+
     dbInstance = drizzle(sqlite, { schema });
     sqliteInstance = sqlite;
   }

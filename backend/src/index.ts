@@ -12,6 +12,7 @@ import { folderRouter } from './routes/folder.routes.js';
 import { auditRouter } from './routes/audit.routes.js';
 import { orgRouter } from './routes/org.routes.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { auditService } from './services/audit.service.js';
 
 // 全局未处理异常捕获
 process.on('unhandledRejection', (reason) => {
@@ -84,6 +85,10 @@ app.use(errorHandler);
 
 app.listen(PORT, () => {
   console.log(`Arcane API server running on port ${PORT}`);
+  // 每天凌晨清理过期审计日志（保留90天）
+  setInterval(() => { void auditService.cleanup(); }, 24 * 60 * 60 * 1000);
+  // 启动时也清理一次
+  void auditService.cleanup();
 });
 
 export default app;
