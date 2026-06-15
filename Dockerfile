@@ -28,8 +28,8 @@ RUN pnpm --filter frontend build
 # Build backend (tsc)
 RUN pnpm --filter backend build
 
-# Prune devDependencies to keep only production dependencies
-RUN pnpm prune --prod
+# Prune devDependencies (backend only, frontend not needed at runtime)
+RUN pnpm --filter backend prune --prod
 
 # ─── Production stage ───
 FROM node:22-alpine AS production
@@ -41,19 +41,17 @@ WORKDIR /app
 # Copy workspace config
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY shared/package.json ./shared/
-COPY frontend/package.json ./frontend/
 COPY backend/package.json ./backend/
 
-# Copy pruned node_modules from builder (production deps only, native modules already compiled)
+# Copy production node_modules from builder (native modules already compiled)
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/shared/node_modules ./shared/node_modules
-COPY --from=builder /app/frontend/node_modules ./frontend/node_modules
 COPY --from=builder /app/backend/node_modules ./backend/node_modules
 
 # Copy shared source (needed for runtime)
 COPY shared/ ./shared/
 
-# Copy built frontend
+# Copy built frontend (static files served by backend in production)
 COPY --from=builder /app/frontend/dist ./frontend/dist
 
 # Copy built backend

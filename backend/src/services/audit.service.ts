@@ -24,8 +24,8 @@ export const ACTION_LABELS: Record<string, string> = {
   IMPORT: '导入数据',
 };
 
-/** 默认日志保留天数 */
-const DEFAULT_RETENTION_DAYS = 90;
+/** 默认日志保留天数（可通过 AUDIT_RETENTION_DAYS 环境变量覆盖） */
+const DEFAULT_RETENTION_DAYS = parseInt(process.env.AUDIT_RETENTION_DAYS || '90', 10);
 
 export interface AuditLogEntry {
   id: string;

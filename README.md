@@ -80,6 +80,28 @@ pnpm dev
 前端: http://localhost:5173
 后端 API: http://localhost:3000/api/v1
 
+### Docker 部署
+
+```bash
+# 1. 配置环境变量
+cp .env.example .env
+
+# 2. 生成密钥并填入 .env
+node -e "const c=require('crypto');console.log('JWT_ACCESS_SECRET='+c.randomBytes(64).toString('hex'));console.log('JWT_REFRESH_SECRET='+c.randomBytes(64).toString('hex'));console.log('ENCRYPTION_MASTER_KEY='+c.randomBytes(32).toString('hex'));console.log('VAULT_KEY_ENCRYPTION_KEY='+c.randomBytes(32).toString('hex'))"
+
+# 3. 修改 CORS_ORIGIN 为你的访问地址
+# 4. 构建并启动
+docker compose up -d
+
+# 5. 访问
+# http://localhost:3000
+```
+
+数据持久化在 Docker volume `arcane-data` 中，备份命令：
+```bash
+docker cp arcane:/app/backend/db/arcane.db ./backup/
+```
+
 ## 项目结构
 
 ```

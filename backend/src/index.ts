@@ -85,10 +85,19 @@ app.use(errorHandler);
 
 app.listen(PORT, () => {
   console.log(`Arcane API server running on port ${PORT}`);
-  // 每天凌晨清理过期审计日志（保留90天）
-  setInterval(() => { void auditService.cleanup(); }, 24 * 60 * 60 * 1000);
-  // 启动时也清理一次
+  // 启动时清理一次
   void auditService.cleanup();
+  // 每天零点清理过期审计日志（保留90天）
+  const msUntilMidnight = (() => {
+    const now = new Date();
+    const midnight = new Date(now);
+    midnight.setHours(24, 0, 0, 0);
+    return midnight.getTime() - now.getTime();
+  })();
+  setTimeout(() => {
+    void auditService.cleanup();
+    setInterval(() => { void auditService.cleanup(); }, 24 * 60 * 60 * 1000);
+  }, msUntilMidnight);
 });
 
 export default app;

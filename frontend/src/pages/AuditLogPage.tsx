@@ -11,27 +11,38 @@ import { getErrorMessage } from '../utils/error';
 interface AuditLogEntry {
   id: string;
   action: string;
+  actionLabel: string;
   resourceType: string | null;
   resourceId: string | null;
   ipAddress: string | null;
   userAgent: string | null;
+  details: Record<string, unknown> | null;
   createdAt: string;
 }
 
-const ACTION_CONFIG: Record<string, { label: string; color: 'default' | 'primary' | 'success' | 'warning' | 'error' | 'info' }> = {
-  LOGIN: { label: '登录', color: 'info' },
-  LOGIN_FAILED: { label: '登录失败', color: 'error' },
-  CREATE_ITEM: { label: '创建密码', color: 'success' },
-  UPDATE_ITEM: { label: '更新密码', color: 'primary' },
-  DELETE_ITEM: { label: '删除密码', color: 'warning' },
-  EXPORT: { label: '导出数据', color: 'info' },
-  IMPORT: { label: '导入数据', color: 'info' },
-  ENABLE_2FA: { label: '启用2FA', color: 'success' },
-  DISABLE_2FA: { label: '禁用2FA', color: 'error' },
+const ACTION_CONFIG: Record<string, { color: 'default' | 'primary' | 'success' | 'warning' | 'error' | 'info' }> = {
+  REGISTER: { color: 'success' },
+  LOGIN: { color: 'info' },
+  LOGIN_FAILED: { color: 'error' },
+  LOGOUT: { color: 'default' },
+  '2FA_ENABLE': { color: 'success' },
+  '2FA_DISABLE': { color: 'error' },
+  '2FA_LOGIN': { color: 'info' },
+  CREATE_ITEM: { color: 'success' },
+  UPDATE_ITEM: { color: 'primary' },
+  DELETE_ITEM: { color: 'warning' },
+  BATCH_DELETE: { color: 'error' },
+  BATCH_MOVE: { color: 'info' },
+  BATCH_ADD_TAGS: { color: 'info' },
+  BATCH_REMOVE_TAGS: { color: 'info' },
+  BATCH_MOVE_VAULT: { color: 'info' },
+  BATCH_RESTORE: { color: 'success' },
+  EXPORT: { color: 'info' },
+  IMPORT: { color: 'info' },
 };
 
 function getActionConfig(action: string) {
-  return ACTION_CONFIG[action] ?? { label: action, color: 'default' as const };
+  return ACTION_CONFIG[action] ?? { color: 'default' as const };
 }
 
 export function AuditLogPage() {
@@ -45,12 +56,10 @@ export function AuditLogPage() {
   const fetchLogs = useCallback(async () => {
     setLoading(true);
     try {
-      console.log('[AuditLogPage] 查询审计日志: page=%d, limit=%d', page, limit);
       const { data } = await auditApi.list({ page, limit });
       const result = (data as { success: boolean; data: { entries: AuditLogEntry[]; total: number } }).data;
       setEntries(result.entries);
       setTotal(result.total);
-      console.log('[AuditLogPage] 审计日志查询完成: %d 条, 总计 %d', result.entries.length, result.total);
     } catch (err) {
       console.error('[AuditLogPage] 审计日志查询失败:', getErrorMessage(err));
       setPageError(`加载审计日志失败: ${getErrorMessage(err)}`);
@@ -127,7 +136,7 @@ export function AuditLogPage() {
                       </TableCell>
                       <TableCell>
                         <Chip
-                          label={config.label}
+                          label={entry.actionLabel || entry.action}
                           color={config.color}
                           size="small"
                           variant="outlined"
